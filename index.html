@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Inventário de Ativos</title>
+<!-- Leitor de códigos: usa o leitor nativo do Android quando existe; no iPhone usa o ZXing (WebAssembly) -->
+<script src="https://fastly.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js" defer></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-row">
+    <div>
+      <h1><span class="logo"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg></span>Inventário de Ativos</h1>
+      <div class="sub" id="quem">Configure técnico e localidade</div>
+    </div>
+    <div class="head-btns">
+      <button class="head-out" onclick="sairRel()" title="Sair do painel"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>Sair</button>
+      <button class="icon-btn" id="btnModo" onclick="trocarModo()" aria-label="Trocar modo" title="Relatórios / Coletor">📊</button>
+      <button class="icon-btn" id="btnCfg" onclick="abrirConfig()" aria-label="Configurações">⚙️</button>
+    </div>
+  </div>
+</header>
+
+<main id="coletor">
+  <div class="hero" id="hero"></div>
+  <div id="seqAtiva"></div>
+  <div class="list-head">
+    <h2 id="tituloLista">Itens lidos</h2>
+    <div class="lh-acts">
+      <button class="link" onclick="abrirHist()">Envios</button>
+      <button class="link" onclick="exportarCSV()">CSV</button>
+    </div>
+  </div>
+  <div class="search" id="boxBusca" hidden><input id="busca" placeholder="Buscar serial ou modelo…" autocomplete="off"></div>
+  <div id="lista"></div>
+</main>
+
+<!-- ===== PAINEL DE RELATÓRIOS ===== -->
+<section id="rel">
+  <div class="card login" id="relLogin">
+    <div class="lk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+    <h3>Painel de relatórios</h3>
+    <p class="hint">Entre com a senha para ver e baixar os inventários.</p>
+    <label for="relSenha">Senha</label>
+    <div class="pw">
+      <input id="relSenha" type="password" placeholder="••••••••" autocomplete="current-password" onkeydown="if(event.key==='Enter')entrarRel()">
+      <button type="button" onclick="verSenha()" aria-label="Mostrar senha" title="Mostrar senha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    </div>
+    <button class="btn full" id="btnEntrar" onclick="entrarRel()">Entrar</button>
+    <div class="foot">Acesso restrito à equipe de TI</div>
+  </div>
+
+  <div id="relApp" hidden>
+    <div class="card rel-filtros rbar">
+      <div class="mesnav">
+        <button onclick="mudarMes(-1)" aria-label="Mês anterior"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+        <input type="month" id="fMes" onchange="carregar()">
+        <button onclick="mudarMes(1)" aria-label="Próximo mês"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+      </div>
+      <select id="fTec" onchange="REL.tec=this.value;renderAtual()"><option value="">Todos os técnicos</option></select>
+      <div class="gsearch">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="gBusca" placeholder="Onde está? Buscar serial em todas as localidades" onkeydown="if(event.key==='Enter')buscarGlobal()">
+        <button class="btn" id="btnGBusca" onclick="buscarGlobal()">Buscar</button>
+      </div>
+    </div>
+    <div id="gRes"></div>
+    <div id="relView"></div>
+  </div>
+</section>
+
+<nav class="bar">
+  <div class="bar-in">
+    <button class="btn sec" onclick="abrirConta()"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg> Contar</button>
+    <button class="btn big" onclick="abrirScanner()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg> Escanear</button>
+    <button class="btn ok" id="btnEnviar" onclick="confirmarEnvio()">Enviar <span id="nEnviar"></span></button>
+  </div>
+</nav>
+
+<!-- Scanner -->
+<div class="scan-ov" id="ovScan">
+  <div class="scan-top"><b id="scanTitulo">Aponte para o código de barras</b><button class="icon-btn" onclick="fecharScanner()">✕</button></div>
+  <div class="cam" id="cam" onclick="refocar()">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="scan-box" id="scanBox"><span class="laser"></span></div>
+    <div class="scan-cand" id="scanCand" hidden onclick="event.stopPropagation();usarCandidato()"><b id="candTxt"></b><small>Segure parado ou toque aqui para usar</small><div class="prog"><i id="candBar"></i></div></div>
+    <div class="seq-salvo" id="seqSalvo" hidden onclick="event.stopPropagation()">
+      <div class="ss-txt"><b id="ssSerial"></b><span id="ssModelo"></span></div>
+      <button onclick="obsUltimo()">+ Obs</button><button onclick="desfazerUltimo()">Desfazer</button>
+    </div>
+    <div class="obs-pop" id="obsPop" hidden onclick="event.stopPropagation()">
+      <b>Observação · <span id="opSerial" class="mono"></span></b>
+      <textarea id="opTxt" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea>
+      <div class="row"><button class="btn sec" onclick="fecharObsPop()">Cancelar</button><button class="btn" onclick="salvarObsPop()">Salvar</button></div>
+    </div>
+    <div class="scan-tip" id="scanTip">Mantenha o código dentro da moldura · toque na tela para focar</div>
+  </div>
+  <div class="seq-bar" id="seqBar" hidden>
+    <div><small>LEITURA CONTÍNUA · <span id="sbCount">0</span> NESTA SEQUÊNCIA</small><b id="sbDesc"></b></div>
+    <button onclick="trocarModeloSeq()">Trocar modelo</button>
+    <button onclick="encerrarSeq()">Encerrar</button>
+  </div>
+  <div class="scan-zoom" id="zoomBox" hidden>
+    <span>1×</span><input type="range" id="zoom" oninput="aplicarZoom(this.value)"><span id="zoomMax">4×</span>
+  </div>
+  <div class="scan-bottom">
+    <button class="btn sec" id="btnTorch" hidden onclick="alternarLanterna()">🔦 Lanterna</button>
+    <button class="btn sec" id="btnCam" hidden onclick="trocarCamera()">🔄 Câmera</button>
+    <button class="btn sec" onclick="fecharScanner();abrirForm()">⌨️ Digitar</button>
+  </div>
+</div>
+
+<!-- Formulário do ativo -->
+<div class="ov" id="ovForm" onclick="if(event.target===this)fecharForm()">
+  <div class="sheet form-sheet">
+    <div class="grab"></div>
+    <h3 id="fTitulo">Novo ativo</h3>
+    <p class="hint" id="fHint">Confira os dados e salve.</p>
+
+    <div id="boxSerial">
+      <label>Número de série</label>
+      <div class="with-btn"><input id="serial" autocomplete="off" autocapitalize="characters"><button onclick="lerCampo('serial')" aria-label="Ler serial">📷</button></div>
+    </div>
+
+    <div id="boxPat" hidden>
+      <label>Patrimônio</label>
+      <div class="with-btn"><input id="patrimonio" autocomplete="off"><button onclick="lerCampo('patrimonio')" aria-label="Ler patrimônio">📷</button></div>
+    </div>
+
+    <label>Tipo</label>
+    <div class="tchips" id="types"></div>
+
+    <label>Modelo</label>
+    <select id="catModelo" onchange="escolherModelo()"></select>
+    <div id="boxOutro" style="display:none">
+      <div class="row">
+        <div><label>Marca</label><input id="marca" list="lMarcas" autocomplete="off"></div>
+        <div><label>Modelo</label><input id="modelo" list="lModelos" autocomplete="off"></div>
+      </div>
+    </div>
+    <datalist id="lMarcas"></datalist><datalist id="lModelos"></datalist>
+
+    <label class="sw sw-mini" id="boxSemSerial" hidden><input type="checkbox" id="chkSemSerial" onchange="atualizarModoQtd()"><span class="sw-ui"></span>
+      <span class="sw-txt"><b>Sem número de série</b><small>Contar por quantidade (ex: periférico com fio)</small></span></label>
+
+    <div id="boxQtd" hidden>
+      <label>Quantidade</label>
+      <div class="stepper"><button onclick="passoQtd('fQtd',-1)" aria-label="Menos">−</button><input id="fQtd" type="number" inputmode="numeric" min="1" value="1"><button onclick="passoQtd('fQtd',1)" aria-label="Mais">+</button></div>
+    </div>
+
+    <div id="boxCond" hidden>
+      <label>Condição</label>
+      <div class="cond" id="conds"></div>
+    </div>
+
+    <label>Estado</label>
+    <div class="seg" id="estados"></div>
+
+    <button class="lnk-add" id="btnObs" onclick="mostrarObs()">+ Adicionar observação</button>
+    <div id="boxObs" hidden><label>Observação</label><textarea id="obs" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea></div>
+
+    <div class="repetir" id="boxRepetir">
+      <label class="sw"><input type="checkbox" id="chkRepetir" onchange="toggleRepetir()"><span class="sw-ui"></span>
+        <span class="sw-txt"><b>Leitura contínua</b><small>Usa este tipo, modelo e estado nos próximos itens e salva sozinho a cada leitura.</small></span></label>
+      <div id="boxObsFixa" hidden><input id="obsFixa" placeholder="Observação para a sequência (opcional) — ex: Sala 2, prateleira B"></div>
+    </div>
+
+    <div class="f-foot">
+      <button class="btn big full" id="btnSalvarProx">Salvar e ler próximo</button>
+      <div class="row">
+        <button class="btn sec" id="btnF2">Cancelar</button>
+        <button class="btn sec" id="btnF3">Só salvar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Contagem de periféricos (sem serial) -->
+<div class="ov" id="ovConta" onclick="if(event.target===this)fecharConta()">
+  <div class="sheet form-sheet">
+    <div class="grab"></div>
+    <div id="contaPasso1">
+      <h3>Contar periféricos</h3>
+      <p class="hint">Escolha o modelo que vai contar.</p>
+      <div id="contaModelos"></div>
+      <button class="lnk-add" onclick="fecharConta();abrirForm()">Modelo não está na lista? Cadastrar manualmente</button>
+      <div class="f-foot"><button class="btn sec full" onclick="fecharConta()">Fechar</button></div>
+    </div>
+    <div id="contaPasso2" hidden>
+      <button class="lnk-back" onclick="contaVoltar()">‹ Modelos</button>
+      <div class="c-head"><div class="ico" id="cIco"></div><div><h3 id="cModelo"></h3><p class="hint" id="cTipo"></p></div></div>
+      <div id="cBoxCond"><label>Condição</label><div class="cond big" id="cCond"></div></div>
+      <label>Quantidade</label>
+      <div class="stepper big"><button onclick="passoQtd('cQtd',-1)" aria-label="Menos">−</button><input id="cQtd" type="number" inputmode="numeric" min="1" placeholder="0"><button onclick="passoQtd('cQtd',1)" aria-label="Mais">+</button></div>
+      <div class="quick-n"><button onclick="passoQtd('cQtd',5)">+5</button><button onclick="passoQtd('cQtd',10)">+10</button><button onclick="passoQtd('cQtd',50)">+50</button><button onclick="$('cQtd').value=''">Limpar</button></div>
+      <label>Estado</label>
+      <div class="seg" id="cEstados"></div>
+      <button class="lnk-add" id="cBtnObs" onclick="this.hidden=true;$('cBoxObs').hidden=false;$('cObs').focus()">+ Adicionar observação</button>
+      <div id="cBoxObs" hidden><label>Observação</label><textarea id="cObs" rows="2" placeholder="Ex: caixa lacrada, sala 2…"></textarea></div>
+      <div class="c-info" id="cInfo"></div>
+      <div class="f-foot"><button class="btn big full" onclick="salvarConta()">Salvar contagem</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Configurações -->
+<div class="ov" id="ovConfig">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3>Configuração</h3>
+    <p class="hint">Preencha uma vez. Fica salvo neste celular.</p>
+    <label>Nome do técnico</label><input id="cTecnico" placeholder="Ex: João Silva">
+    <label>Localidade</label><select id="cLocalidade"></select>
+    <div class="actions">
+      <button class="btn big full" onclick="salvarConfig()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirmar envio -->
+<div class="ov" id="ovEnvio" onclick="if(event.target===this)fechar('ovEnvio')">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3>Enviar para a planilha</h3>
+    <p class="hint" id="envioResumo"></p>
+    <div id="envioTipos" class="hist" style="margin-top:10px"></div>
+    <div class="actions">
+      <button class="btn ok big full" id="btnConfirmar" onclick="enviar()">⬆ Confirmar envio</button>
+      <button class="btn sec full" onclick="fechar('ovEnvio')">Voltar e revisar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Histórico -->
+<div class="ov" id="ovHist" onclick="if(event.target===this)fechar('ovHist')">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3>Envios deste celular</h3>
+    <div class="hist" id="histLista"></div>
+    <div class="actions"><button class="btn sec full" onclick="fechar('ovHist')">Fechar</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
