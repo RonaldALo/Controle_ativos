@@ -141,12 +141,8 @@
 
     <label>Modelo</label>
     <select id="catModelo" onchange="escolherModelo()"></select>
-    <div id="boxOutro" style="display:none">
-      <div class="row">
-        <div><label>Marca</label><input id="marca" list="lMarcas" autocomplete="off"></div>
-        <div><label>Modelo</label><input id="modelo" list="lModelos" autocomplete="off"></div>
-      </div>
-    </div>
+    <input type="hidden" id="marca"><input type="hidden" id="modelo">
+    <div class="c-info" id="ncAviso" hidden>Modelo fora do catálogo: descreva na observação abaixo. Peça ao gestor para incluir no catálogo.</div>
     <datalist id="lMarcas"></datalist><datalist id="lModelos"></datalist>
 
 
@@ -164,7 +160,7 @@
     <div class="seg" id="estados"></div>
 
     <button class="lnk-add" id="btnObs" onclick="mostrarObs()">+ Adicionar observação</button>
-    <div id="boxObs" hidden><label>Observação</label><textarea id="obs" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea></div>
+    <div id="boxObs" hidden><label id="lblObs">Observação</label><textarea id="obs" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea></div>
 
     <div class="repetir" id="boxRepetir">
       <label class="sw"><input type="checkbox" id="chkRepetir" onchange="toggleRepetir()"><span class="sw-ui"></span>
@@ -196,12 +192,9 @@
       <button class="lnk-back" onclick="contaVoltar()">‹ Modelos</button>
       <div class="c-head"><div class="ico" id="cIco"></div><div><h3 id="cModelo"></h3><p class="hint" id="cTipo"></p></div></div>
       <div id="cOutro" hidden>
-        <label>Tipo</label><div class="tchips" id="cTipos"></div>
-        <div class="row">
-          <div><label>Marca</label><input id="cMarca" list="lMarcas" autocomplete="off" placeholder="Ex: Logitech"></div>
-          <div><label>Modelo</label><input id="cModeloTxt" autocomplete="off" placeholder="Ex: MK120"></div>
-        </div>
+        <label>Tipo</label><div class="cond tres" id="cTipos"></div>
       </div>
+      <div id="cPasso2Resto">
       <div id="cBoxCond"><label>Condição</label><div class="cond big" id="cCond"></div></div>
       <label>Quantidade</label>
       <div class="stepper big"><button onclick="passoQtd('cQtd',-1)" aria-label="Menos">−</button><input id="cQtd" type="number" inputmode="numeric" min="1" placeholder="0"><button onclick="passoQtd('cQtd',1)" aria-label="Mais">+</button></div>
@@ -209,8 +202,9 @@
       <label>Estado</label>
       <div class="seg" id="cEstados"></div>
       <button class="lnk-add" id="cBtnObs" onclick="this.hidden=true;$('cBoxObs').hidden=false;$('cObs').focus()">+ Adicionar observação</button>
-      <div id="cBoxObs" hidden><label>Observação</label><textarea id="cObs" rows="2" placeholder="Ex: caixa lacrada, sala 2…"></textarea></div>
+      <div id="cBoxObs" hidden><label id="cLblObs">Observação</label><textarea id="cObs" rows="2" placeholder="Ex: caixa lacrada, sala 2…"></textarea></div>
       <div class="c-info" id="cInfo"></div>
+      </div>
       <div class="f-foot"><button class="btn big full" onclick="salvarConta()">Salvar contagem</button></div>
     </div>
   </div>

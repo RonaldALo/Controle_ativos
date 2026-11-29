@@ -36,8 +36,18 @@ LS.set('cfg', cfg);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icone = t => (TIPOS.find(x=>x[0]===t)||['','📦'])[1];
-const abrir = id => $(id).classList.add('show');
-const fechar = id => $(id).classList.remove('show');
+// Abrir/fechar janelas. Enquanto alguma estiver aberta, a página de trás fica travada (não rola).
+const abrir = id => { $(id).classList.add('show'); travarFundo(); };
+const fechar = id => { $(id).classList.remove('show'); travarFundo(); };
+let fundoY = 0;
+function travarFundo(){
+  const aberto = !!document.querySelector('.ov.show, .scan-ov.show'), b = document.body;
+  if (aberto && !b.classList.contains('travado')) {
+    fundoY = window.scrollY; b.style.top = `-${fundoY}px`; b.classList.add('travado');
+  } else if (!aberto && b.classList.contains('travado')) {
+    b.classList.remove('travado'); b.style.top = ''; window.scrollTo(0, fundoY);
+  }
+}
 
 function toast(msg, tipo='ok'){
   const t = $('toast'); t.textContent = msg; t.className = 'toast show ' + tipo;
@@ -136,25 +146,34 @@ function selecionarTipo(t){
   if (t !== tipoSel) { $('marca').value = ''; $('modelo').value = ''; }
   tipoSel = t; renderTipos();
 }
+// Modelo é sempre escolhido da lista (sem digitação). Fora do catálogo → "Modelo não cadastrado" + descrição obrigatória.
+const NAO_CAD = 'Não cadastrado';
+const ehNaoCad = o => (o.modelo||'') === NAO_CAD && !o.marca;
 function renderModelos(){
   const lista = CATALOGO[tipoSel] || [];
   const atual = [$('marca').value, $('modelo').value].filter(Boolean).join(' ');
+  const legado = atual && atual !== NAO_CAD && !lista.includes(atual);   // item antigo com modelo digitado
   $('catModelo').innerHTML = '<option value="">Selecione o modelo…</option>' +
     lista.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') +
-    '<option value="__outro">Outro (digitar)</option>';
-  if (lista.includes(atual)) { $('catModelo').value = atual; $('boxOutro').style.display = 'none'; }
-  else if (atual || !lista.length) { $('catModelo').value = '__outro'; $('boxOutro').style.display = ''; }
-  else { $('catModelo').value = ''; $('boxOutro').style.display = 'none'; }
+    (legado ? `<option value="__legado">${esc(atual)} (registro antigo)</option>` : '') +
+    '<option value="__nc">Modelo não cadastrado</option>';
+  $('catModelo').value = lista.includes(atual) ? atual : legado ? '__legado' : atual === NAO_CAD ? '__nc' : '';
+  avisoNaoCad();
   atualizarModoQtd();
 }
 function escolherModelo(){
   const v = $('catModelo').value;
-  if (v === '__outro') { $('marca').value = ''; $('modelo').value = ''; $('boxOutro').style.display = ''; atualizarModoQtd(); $('marca').focus(); return; }
-  $('boxOutro').style.display = 'none';
-  const [marca, ...resto] = v.split(' ');
-  $('marca').value = v ? marca : '';
-  $('modelo').value = v ? resto.join(' ') : '';
+  if (v === '__legado') return;
+  if (v === '__nc') { $('marca').value = ''; $('modelo').value = NAO_CAD; }
+  else { const [marca, ...resto] = v.split(' '); $('marca').value = v ? marca : ''; $('modelo').value = v ? resto.join(' ') : ''; }
+  avisoNaoCad();
   atualizarModoQtd();
+}
+function avisoNaoCad(){
+  const nc = $('catModelo').value === '__nc';
+  $('ncAviso').hidden = !nc;
+  if (nc) { $('btnObs').hidden = true; $('boxObs').hidden = false; $('lblObs').textContent = 'Descreva o modelo (obrigatório)'; $('obs').placeholder = 'Ex: monitor Philips 22", preto'; }
+  else { $('lblObs').textContent = 'Observação'; $('obs').placeholder = 'Ex: tela riscada, sem fonte…'; }
 }
 function atualizarSugestoes(){
   const marcas = [...new Set([...itens.map(i=>i.marca).filter(Boolean), ...MARCAS])];
@@ -214,6 +233,8 @@ function salvar(proximo){
   const qtdModo = modoQtd();
   d.condicao = TC.includes(tipoSel) ? condSel : '';
   if (TC.includes(tipoSel) && !condSel) { toast('Escolha a condição: Novo ou Usado','warn'); return; }
+  if (!(d.marca || d.modelo)) { toast('Escolha o modelo','warn'); return; }
+  if (d.modelo === NAO_CAD && !d.marca && !d.obs) { toast('Descreva o modelo na observação','warn'); $('obs').focus(); return; }
   if (qtdModo) {
     d.serial = ''; d.qtd = parseInt($('fQtd').value) || 0;
     if (d.qtd < 1) { toast('Informe a quantidade','warn'); return; }
@@ -226,6 +247,7 @@ function salvar(proximo){
   if (novo && qtdModo && somarContagem(d)) { fecharForm(); return; }
   const continua = novo && proximo && $('chkRepetir').checked;
   if (continua && !(d.marca || d.modelo)) { toast('Escolha o modelo para a leitura contínua','warn'); return; }
+  if (continua && d.modelo === NAO_CAD) { toast('Leitura contínua só com modelo do catálogo','warn'); return; }
   const repetido = d.serial && itens.some(i => i.id!==editId && (i.serial||'').toUpperCase()===d.serial);
   if (repetido && !confirm(`O serial ${d.serial} já está na lista.\nSalvar mesmo assim?`)) return;
 
@@ -244,10 +266,11 @@ function salvar(proximo){
 }
 // Mesmo modelo + condição + estado já contado (e ainda não enviado) → soma em vez de duplicar
 function somarContagem(d){
-  const ex = itens.find(i => !i.serial && i.tipo===d.tipo && i.marca===d.marca && i.modelo===d.modelo && (i.condicao||'')===(d.condicao||'') && i.estado===d.estado);
+  const ex = itens.find(i => !i.serial && i.tipo===d.tipo && i.marca===d.marca && i.modelo===d.modelo && (i.condicao||'')===(d.condicao||'') && i.estado===d.estado
+    && (d.modelo !== NAO_CAD || (i.obs||'') === (d.obs||'')));
   if (!ex) return false;
   const antes = qtdDe(ex); ex.qtd = antes + d.qtd;
-  if (d.obs) ex.obs = [ex.obs, d.obs].filter(Boolean).join(' · ');
+  if (d.obs && d.modelo !== NAO_CAD) ex.obs = [ex.obs, d.obs].filter(Boolean).join(' · ');
   ex.lidoEm = agoraBR(); persistir();
   toast(`Somado: já tinha ${antes}, agora ${ex.qtd}`);
   return true;
@@ -518,6 +541,12 @@ window.addEventListener('load', () => {
 
 /* ========= CONTAGEM (periféricos sem serial) ========= */
 let CT = { tipo:'', nome:'', cond:'', estado:ESTADO_INI };
+// Só periféricos podem ser contados. Monitor, computador, celular… são sempre por número de série.
+function tiposContaveis(){
+  const doCatalogo = Object.entries(CATALOGO).filter(([, l]) => l.some(m => MQ.includes(m))).map(([t]) => t);
+  const lista = [...new Set([...TC, ...doCatalogo])];
+  return TIPOS.filter(([t]) => lista.includes(t));
+}
 function modelosContados(){
   const out = [];
   Object.entries(CATALOGO).forEach(([t, lista]) => lista.forEach(m => { if (MQ.includes(m)) out.push({ tipo:t, nome:m }); }));
@@ -543,25 +572,28 @@ function renderContaModelos(){
   $('contaModelos').innerHTML = tipos.map(t => `<div class="cgrupo"><h4>${icone(t)} ${esc(t)}</h4><div class="cgrid">` +
     ms.map((m,k) => m.tipo!==t ? '' : `<button class="ccard ${resumoContado(m.tipo, m.nome)?'feito':''}" onclick="contaModelo(${k})"><b>${esc(m.nome)}</b><small>${resumoContado(m.tipo, m.nome) || 'não contado'}</small></button>`).join('') +
     `</div></div>`).join('') +
-    `<div class="cgrupo"><div class="cgrid"><button class="ccard outro" onclick="contaModelo(-1)"><b>＋ Outro modelo</b><small>sem serial, fora da lista</small></button></div></div>`;
+    `<div class="cgrupo"><div class="cgrid"><button class="ccard outro" onclick="contaModelo(-1)"><b>＋ Modelo não cadastrado</b><small>teclado, mouse ou cabo fora da lista</small></button></div></div>`;
 }
 function contaModelo(k){
   const outro = k < 0;
-  const m = outro ? { tipo: TC[0] || TIPOS[0][0], nome:'' } : modelosContados()[k];
+  const m = outro ? { tipo: '', nome:'' } : modelosContados()[k];
   CT = { tipo:m.tipo, nome:m.nome, cond:'', estado:ESTADO_INI, outro };
-  $('cOutro').hidden = !outro; $('cMarca').value = ''; $('cModeloTxt').value = '';
-  $('cIco').textContent = outro ? '＋' : icone(m.tipo); $('cModelo').textContent = outro ? 'Outro modelo' : m.nome;
-  $('cTipo').textContent = outro ? 'Informe tipo, marca e modelo' : m.tipo + ' · sem número de série';
-  if (outro) atualizarSugestoes();
-  $('cQtd').value = ''; $('cObs').value = ''; $('cBoxObs').hidden = true; $('cBtnObs').hidden = false;
+  $('cOutro').hidden = !outro;
+  $('cIco').textContent = outro ? '＋' : icone(m.tipo); $('cModelo').textContent = outro ? 'Modelo não cadastrado' : m.nome;
+  $('cTipo').textContent = outro ? 'Escolha o tipo e descreva o modelo' : m.tipo + ' · sem número de série';
+  $('cQtd').value = ''; $('cObs').value = '';
+  $('cBoxObs').hidden = !outro; $('cBtnObs').hidden = outro;
+  $('cLblObs').textContent = outro ? 'Descreva o modelo (obrigatório)' : 'Observação';
+  $('cObs').placeholder = outro ? 'Ex: teclado Logitech MK120, preto, com fio' : 'Ex: caixa lacrada, sala 2…';
   renderContaPasso2();
   $('contaPasso1').hidden = true; $('contaPasso2').hidden = false;
   $('ovConta').querySelector('.sheet').scrollTop = 0;
 }
 function renderContaPasso2(){
-  if (CT.outro) $('cTipos').innerHTML = TIPOS.map(([t,i]) => `<button class="tchip ${t===CT.tipo?'on':''}" onclick="CT.tipo='${t}';renderContaPasso2()"><i>${i}</i>${t}</button>`).join('');
+  if (CT.outro) $('cTipos').innerHTML = tiposContaveis().map(([t,i]) => `<button class="${t===CT.tipo?'on':''}" onclick="CT.tipo='${t}';renderContaPasso2()">${i} ${t}</button>`).join('');
   const temCond = TC.includes(CT.tipo);
   $('cBoxCond').hidden = !temCond;
+  $('cPasso2Resto').hidden = CT.outro && !CT.tipo;   // no "outro periférico", o resto só aparece depois do tipo
   $('cCond').innerHTML = CONDICOES.map(c => `<button class="${c===CT.cond?'on':''}" onclick="CT.cond='${c}';renderContaPasso2()">${c}</button>`).join('');
   $('cEstados').innerHTML = ESTADOS.map(e => `<button class="${e===CT.estado?'on':''}" onclick="CT.estado='${e}';renderContaPasso2()">${e}</button>`).join('');
   const ja = resumoContado(CT.tipo, CT.nome);
@@ -569,13 +601,13 @@ function renderContaPasso2(){
 }
 function salvarConta(){
   const qtd = parseInt($('cQtd').value) || 0;
+  if (CT.outro && !CT.tipo) { toast('Escolha o tipo: teclado, mouse ou cabo','warn'); return; }
   if (TC.includes(CT.tipo) && !CT.cond) { toast('Escolha a condição: Novo ou Usado','warn'); return; }
   if (qtd < 1) { toast('Informe a quantidade','warn'); return; }
   let marca, modelo;
   if (CT.outro) {
-    marca = $('cMarca').value.trim(); modelo = $('cModeloTxt').value.trim();
-    if (!marca && !modelo) { toast('Informe a marca e o modelo','warn'); return; }
-    CT.nome = [marca, modelo].filter(Boolean).join(' ');
+    if (!$('cObs').value.trim()) { toast('Descreva o modelo na observação','warn'); $('cObs').focus(); return; }
+    marca = ''; modelo = NAO_CAD; CT.nome = NAO_CAD;
   } else { const [m1, ...resto] = CT.nome.split(' '); marca = m1; modelo = resto.join(' '); }
   const d = { tipo:CT.tipo, marca, modelo, condicao: TC.includes(CT.tipo) ? CT.cond : '', estado:CT.estado,
               qtd, serial:'', patrimonio:'', obs: $('cObs').value.trim() };
