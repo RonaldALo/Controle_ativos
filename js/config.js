@@ -8,7 +8,7 @@
 const API_PADRAO = 'https://script.google.com/macros/s/AKfycbxto7lwSg8FS-ibP8VW0yNX2DnZex1CiwKFhZFd4RHlVeQrZCNS1jGaM0l9NvdmBATL/exec';
 
 /* Localidades: cada uma vira uma aba na planilha. Para incluir uma cidade, é só adicionar aqui. */
-const LOCALIDADES = ['GVO', 'Uberlândia', 'Juiz de Fora', 'Montes Claros'];
+const LOCALIDADES = ['CTG', 'CEC', 'GVO', 'DFM'];
 
 /* Catálogo de modelos por tipo — sempre "Marca Modelo" (a 1ª palavra vira a marca).
    O técnico escolhe na lista; "Outro (digitar)" abre campos para digitar à mão. */
