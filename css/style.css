@@ -483,3 +483,14 @@ label.sw{display:flex;gap:12px;align-items:flex-start;margin:0;text-transform:no
 .un{font-family:"Poppins",sans-serif;font-weight:600;color:var(--pri)}
 .cond-tag{display:inline-block;margin-left:4px;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e}
 label.sw-mini{margin-top:14px}
+/* Técnico/localidade: acesso direto pelo cabeçalho e aviso quando falta */
+.quem{background:none;color:#fff;padding:0;text-align:left;font-size:13.5px;opacity:.9;display:inline-flex;align-items:center;gap:6px}
+.quem .trocar{font-size:11.5px;font-weight:600;background:rgba(255,255,255,.2);padding:2px 8px;border-radius:999px}
+body.modo-rel .quem{cursor:default}
+body.modo-rel .quem .trocar{display:none}
+.setup{display:flex;flex-direction:column;gap:6px}
+.setup b{font-size:17px;font-weight:600}
+.setup span{color:var(--mut);font-size:14px;margin-bottom:8px}
+.ccard.outro{border-style:dashed;background:#fff}
+.ccard.outro b{color:var(--pri)}
+#cOutro{margin-bottom:4px}

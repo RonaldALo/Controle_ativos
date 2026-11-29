@@ -64,7 +64,11 @@ const descModelo = o => [o.marca, o.modelo].filter(Boolean).join(' ') || 'sem mo
 const classeEstado = e => ({ 'Em uso':'ok', 'Estoque':'est', 'Defeito':'def', 'Descarte':'desc' }[e] || '');
 
 function render(){
-  $('quem').textContent = cfg.tecnico ? `${cfg.tecnico} · ${cfg.localidade||'sem localidade'}` : 'Toque em ⚙️ para configurar';
+  $('quem').innerHTML = configOk() ? `${esc(cfg.tecnico)} · ${esc(cfg.localidade)} <span class="trocar">trocar</span>` : 'Toque aqui para escolher técnico e localidade';
+  if (!configOk()) {
+    $('hero').innerHTML = `<div class="setup"><b>Antes de começar</b><span>Informe seu nome e a localidade do inventário.</span>
+      <button class="btn big full" onclick="abrirConfig()">Escolher técnico e localidade</button></div>`;
+  }
   const dup = contarDuplicados();
   const ehDup = i => dup[(i.serial||'').toUpperCase()] > 1;
   const nDup = itens.filter(ehDup).length, ult = hist[0];
@@ -74,7 +78,7 @@ function render(){
     : ult ? `<div class="hero-st ok"><i></i>Tudo enviado · último envio ${esc(ult.quando.slice(0,16))} (${ult.qtd} itens)</div>`
           : `<div class="hero-st"><i></i>Pronto para começar</div>`;
   const tot = totalItens(itens);
-  $('hero').innerHTML = `<div class="hero-n"><b>${tot}</b><span>${tot===1?'item':'itens'}</span></div>${status}`;
+  if (configOk()) $('hero').innerHTML = `<div class="hero-n"><b>${tot}</b><span>${tot===1?'item':'itens'}</span></div>${status}`;
 
   $('seqAtiva').innerHTML = SEQ ? `<div class="seq-card">
       <div><small>Leitura contínua ativa</small><b>${esc(SEQ.tipo)} · ${esc(descModelo(SEQ))}</b>
@@ -114,10 +118,11 @@ function renderTipos(){
   renderModelos();
 }
 // Modelo sem serial → esconde o serial e mostra a quantidade
-function modoQtd(){ return ehContado($('marca').value.trim(), $('modelo').value.trim()) || (TC.includes(tipoSel) && $('chkSemSerial').checked); }
+function modoQtd(){
+  if (ehContado($('marca').value.trim(), $('modelo').value.trim())) return true;
+  return !!editId && !!$('boxQtd').dataset.contado;          // item contado fora da lista, em edição
+}
 function atualizarModoQtd(){
-  const doCatalogo = ehContado($('marca').value.trim(), $('modelo').value.trim());
-  $('boxSemSerial').hidden = !TC.includes(tipoSel) || doCatalogo;
   const q = modoQtd();
   $('boxSerial').hidden = q; $('boxQtd').hidden = !q;
   if (!editId) {
@@ -165,7 +170,7 @@ function toggleRepetir(inicial){
   if (!inicial) LS.set('repetir', on);
 }
 function abrirForm(dados={}){
-  if (!cfg.tecnico) { abrirConfig(); toast('Configure técnico e localidade primeiro','warn'); return; }
+  if (!configOk()) { abrirConfig(); toast('Escolha seu nome e a localidade primeiro','warn'); return; }
   editId = dados.id || null;
   const novo = !editId;
   $('fTitulo').textContent = novo ? 'Novo ativo' : 'Editar ativo';
@@ -174,7 +179,7 @@ function abrirForm(dados={}){
   estadoSel = dados.estado || ESTADO_INI;
   condSel = dados.condicao || '';
   $('fQtd').value = dados.qtd || 1;
-  $('chkSemSerial').checked = !!(dados.id && !dados.serial && TC.includes(dados.tipo) && !ehContado(dados.marca, dados.modelo));
+  $('boxQtd').dataset.contado = (dados.id && !dados.serial && !dados.patrimonio) ? '1' : '';   // item contado (ex: "Outro modelo") continua por quantidade na edição
   // novo item: reaproveita marca/modelo do último do mesmo tipo (agiliza itens iguais)
   const ultimo = novo ? itens.find(i=>i.tipo===tipoSel) : null;
   CAMPOS.forEach(c => $(c).value = dados[c] ?? ((c==='marca'||c==='modelo') && ultimo ? ultimo[c] : ''));
@@ -247,6 +252,7 @@ function somarContagem(d){
   toast(`Somado: já tinha ${antes}, agora ${ex.qtd}`);
   return true;
 }
+const configOk = () => !!(cfg.tecnico && cfg.localidade && LOCALIDADES.includes(cfg.localidade));
 const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,5);
 function editar(id){ abrirForm(itens.find(i=>i.id===id)); }
 function excluir(id){
@@ -283,7 +289,7 @@ async function obterDetector(){
 }
 
 async function abrirScanner(){
-  if (!cfg.tecnico) { abrirConfig(); toast('Configure técnico e localidade primeiro','warn'); return; }
+  if (!configOk()) { abrirConfig(); toast('Escolha seu nome e a localidade primeiro','warn'); return; }
   $('scanTitulo').textContent = campoAlvo==='patrimonio' ? 'Leia a etiqueta de patrimônio' : (SEQ && !campoAlvo) ? 'Leitura contínua' : 'Aponte para o código de barras';
   atualizarSeqBar(); SC.pausado = false;
   SC.ignorar = (ultimoSalvo && Date.now() - ultimoSalvo.t < 15000) ? ultimoSalvo.serial : '';
@@ -524,7 +530,7 @@ function resumoContado(tipo, nome){
   return Object.entries(por).map(([k,n]) => k==='un.' ? `${n} un.` : `${n} ${k.toLowerCase()}${n>1?'s':''}`).join(' · ');
 }
 function abrirConta(){
-  if (!cfg.tecnico) { abrirConfig(); toast('Configure técnico e localidade primeiro','warn'); return; }
+  if (!configOk()) { abrirConfig(); toast('Escolha seu nome e a localidade primeiro','warn'); return; }
   renderContaModelos(); $('contaPasso1').hidden = false; $('contaPasso2').hidden = true; abrir('ovConta');
   $('ovConta').querySelector('.sheet').scrollTop = 0;
 }
@@ -536,18 +542,24 @@ function renderContaModelos(){
   const tipos = [...new Set(ms.map(m => m.tipo))];
   $('contaModelos').innerHTML = tipos.map(t => `<div class="cgrupo"><h4>${icone(t)} ${esc(t)}</h4><div class="cgrid">` +
     ms.map((m,k) => m.tipo!==t ? '' : `<button class="ccard ${resumoContado(m.tipo, m.nome)?'feito':''}" onclick="contaModelo(${k})"><b>${esc(m.nome)}</b><small>${resumoContado(m.tipo, m.nome) || 'não contado'}</small></button>`).join('') +
-    `</div></div>`).join('');
+    `</div></div>`).join('') +
+    `<div class="cgrupo"><div class="cgrid"><button class="ccard outro" onclick="contaModelo(-1)"><b>＋ Outro modelo</b><small>sem serial, fora da lista</small></button></div></div>`;
 }
 function contaModelo(k){
-  const m = modelosContados()[k];
-  CT = { tipo:m.tipo, nome:m.nome, cond:'', estado:ESTADO_INI };
-  $('cIco').textContent = icone(m.tipo); $('cModelo').textContent = m.nome; $('cTipo').textContent = m.tipo + ' · sem número de série';
+  const outro = k < 0;
+  const m = outro ? { tipo: TC[0] || TIPOS[0][0], nome:'' } : modelosContados()[k];
+  CT = { tipo:m.tipo, nome:m.nome, cond:'', estado:ESTADO_INI, outro };
+  $('cOutro').hidden = !outro; $('cMarca').value = ''; $('cModeloTxt').value = '';
+  $('cIco').textContent = outro ? '＋' : icone(m.tipo); $('cModelo').textContent = outro ? 'Outro modelo' : m.nome;
+  $('cTipo').textContent = outro ? 'Informe tipo, marca e modelo' : m.tipo + ' · sem número de série';
+  if (outro) atualizarSugestoes();
   $('cQtd').value = ''; $('cObs').value = ''; $('cBoxObs').hidden = true; $('cBtnObs').hidden = false;
   renderContaPasso2();
   $('contaPasso1').hidden = true; $('contaPasso2').hidden = false;
   $('ovConta').querySelector('.sheet').scrollTop = 0;
 }
 function renderContaPasso2(){
+  if (CT.outro) $('cTipos').innerHTML = TIPOS.map(([t,i]) => `<button class="tchip ${t===CT.tipo?'on':''}" onclick="CT.tipo='${t}';renderContaPasso2()"><i>${i}</i>${t}</button>`).join('');
   const temCond = TC.includes(CT.tipo);
   $('cBoxCond').hidden = !temCond;
   $('cCond').innerHTML = CONDICOES.map(c => `<button class="${c===CT.cond?'on':''}" onclick="CT.cond='${c}';renderContaPasso2()">${c}</button>`).join('');
@@ -559,8 +571,13 @@ function salvarConta(){
   const qtd = parseInt($('cQtd').value) || 0;
   if (TC.includes(CT.tipo) && !CT.cond) { toast('Escolha a condição: Novo ou Usado','warn'); return; }
   if (qtd < 1) { toast('Informe a quantidade','warn'); return; }
-  const [marca, ...resto] = CT.nome.split(' ');
-  const d = { tipo:CT.tipo, marca, modelo:resto.join(' '), condicao: TC.includes(CT.tipo) ? CT.cond : '', estado:CT.estado,
+  let marca, modelo;
+  if (CT.outro) {
+    marca = $('cMarca').value.trim(); modelo = $('cModeloTxt').value.trim();
+    if (!marca && !modelo) { toast('Informe a marca e o modelo','warn'); return; }
+    CT.nome = [marca, modelo].filter(Boolean).join(' ');
+  } else { const [m1, ...resto] = CT.nome.split(' '); marca = m1; modelo = resto.join(' '); }
+  const d = { tipo:CT.tipo, marca, modelo, condicao: TC.includes(CT.tipo) ? CT.cond : '', estado:CT.estado,
               qtd, serial:'', patrimonio:'', obs: $('cObs').value.trim() };
   if (!somarContagem(d)) {
     itens.unshift({ id: novoId(), lidoEm: agoraBR(), ...d }); persistir();
@@ -664,7 +681,7 @@ function setModo(m){
   if (m==='rel') {
     $('quem').textContent = 'Painel de relatórios';
     if (sessionStorage.getItem('inv_senha') && !relBuscou) carregar(true);
-  } else render();
+  } else { render(); if (!configOk()) abrirConfig(); }
 }
 function trocarModo(){ setModo(document.body.classList.contains('modo-rel') ? 'col' : 'rel'); }
 function entrarRel(){
@@ -1046,7 +1063,7 @@ let modoInicial = 'col';
 try{ modoInicial = sessionStorage.getItem('inv_modo') || (matchMedia('(pointer:fine)').matches && innerWidth >= 900 ? 'rel' : 'col'); }catch(e){}
 if (qs.get('modo') === 'rel' || qs.get('modo') === 'col') modoInicial = qs.get('modo');
 setModo(modoInicial);
-if (modoInicial === 'col' && !cfg.tecnico) abrirConfig();
+if (modoInicial === 'col' && !configOk()) abrirConfig();
 
 // Sombra na barra do detalhe quando ela "gruda" no topo
 window.addEventListener('scroll', () => {
