@@ -79,9 +79,8 @@
 </section>
 
 <nav class="bar">
-  <div class="bar-in">
-    <button class="btn sec" onclick="abrirConta()"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg> Contar</button>
-    <button class="btn big" onclick="abrirScanner()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg> Escanear</button>
+  <div class="bar-in bar2">
+    <button class="btn big" onclick="abrirAdd()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> Adicionar</button>
     <button class="btn ok" id="btnEnviar" onclick="confirmarEnvio()">Enviar <span id="nEnviar"></span></button>
   </div>
 </nav>
@@ -115,7 +114,7 @@
   <div class="scan-bottom">
     <button class="btn sec" id="btnTorch" hidden onclick="alternarLanterna()">🔦 Lanterna</button>
     <button class="btn sec" id="btnCam" hidden onclick="trocarCamera()">🔄 Câmera</button>
-    <button class="btn sec" onclick="fecharScanner();abrirForm()">⌨️ Digitar</button>
+    <button class="btn sec" onclick="digitarDoScanner()">⌨️ Digitar</button>
   </div>
 </div>
 
@@ -178,34 +177,56 @@
   </div>
 </div>
 
-<!-- Contagem de periféricos (sem serial) -->
-<div class="ov" id="ovConta" onclick="if(event.target===this)fecharConta()">
+<!-- Adicionar: tipo → modelo → serial (digitar ou escanear) ou quantidade -->
+<div class="ov" id="ovAdd" onclick="if(event.target===this)fecharAdd()">
   <div class="sheet form-sheet">
     <div class="grab"></div>
-    <div id="contaPasso1">
-      <h3>Contar periféricos</h3>
-      <p class="hint">Escolha o modelo que vai contar.</p>
-      <div id="contaModelos"></div>
-      <div class="f-foot"><button class="btn sec full" onclick="fecharConta()">Fechar</button></div>
+
+    <div id="aPTipo">
+      <h3>O que você vai inventariar?</h3>
+      <p class="hint">Escolha o tipo de equipamento.</p>
+      <div class="tgrid" id="aTipos"></div>
+      <div class="f-foot"><button class="btn sec full" onclick="fecharAdd()">Fechar</button></div>
     </div>
-    <div id="contaPasso2" hidden>
-      <button class="lnk-back" onclick="contaVoltar()">‹ Modelos</button>
-      <div class="c-head"><div class="ico" id="cIco"></div><div><h3 id="cModelo"></h3><p class="hint" id="cTipo"></p></div></div>
-      <div id="cOutro" hidden>
-        <label>Tipo</label><div class="cond tres" id="cTipos"></div>
-      </div>
-      <div id="cPasso2Resto">
-      <div id="cBoxCond"><label>Condição</label><div class="cond big" id="cCond"></div></div>
-      <label>Quantidade</label>
-      <div class="stepper big"><button onclick="passoQtd('cQtd',-1)" aria-label="Menos">−</button><input id="cQtd" type="number" inputmode="numeric" min="1" placeholder="0"><button onclick="passoQtd('cQtd',1)" aria-label="Mais">+</button></div>
-      <div class="quick-n"><button onclick="passoQtd('cQtd',5)">+5</button><button onclick="passoQtd('cQtd',10)">+10</button><button onclick="passoQtd('cQtd',50)">+50</button><button onclick="$('cQtd').value=''">Limpar</button></div>
+
+    <div id="aPModelo" hidden>
+      <button class="lnk-back" onclick="addPasso('tipo')">‹ Tipos</button>
+      <h3 id="aTipoTit"></h3>
+      <p class="hint">Escolha o modelo.</p>
+      <div class="cgrid" id="aModelos"></div>
+      <div class="f-foot"><button class="btn sec full" onclick="fecharAdd()">Fechar</button></div>
+    </div>
+
+    <div id="aPItem" hidden>
+      <button class="lnk-back" onclick="addPasso('modelo')">‹ Modelos</button>
+      <div class="c-head"><div class="ico" id="aIco"></div><div><h3 id="aModeloTit"></h3><p class="hint" id="aModo"></p></div></div>
+
+      <div id="aBoxCond"><label>Condição</label><div class="cond big" id="aCond"></div></div>
       <label>Estado</label>
-      <div class="seg" id="cEstados"></div>
-      <button class="lnk-add" id="cBtnObs" onclick="this.hidden=true;$('cBoxObs').hidden=false;$('cObs').focus()">+ Adicionar observação</button>
-      <div id="cBoxObs" hidden><label id="cLblObs">Observação</label><textarea id="cObs" rows="2" placeholder="Ex: caixa lacrada, sala 2…"></textarea></div>
-      <div class="c-info" id="cInfo"></div>
+      <div class="seg" id="aEstados"></div>
+
+      <div id="aSerialBox">
+        <label>Número de série</label>
+        <div class="serial-in">
+          <input id="aSerial" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Digite o serial…" onkeydown="if(event.key==='Enter')addSerialDigitado()">
+          <button class="btn" onclick="addSerialDigitado()">Adicionar</button>
+        </div>
+        <div class="ou"><span>ou</span></div>
+        <button class="btn big full" onclick="addEscanear()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg> Escanear com a câmera</button>
+        <div id="aLista"></div>
       </div>
-      <div class="f-foot"><button class="btn big full" onclick="salvarConta()">Salvar contagem</button></div>
+
+      <div id="aQtdBox">
+        <label>Quantidade</label>
+        <div class="stepper big"><button onclick="passoQtd('aQtd',-1)" aria-label="Menos">−</button><input id="aQtd" type="number" inputmode="numeric" min="1" placeholder="0"><button onclick="passoQtd('aQtd',1)" aria-label="Mais">+</button></div>
+        <div class="quick-n"><button onclick="passoQtd('aQtd',5)">+5</button><button onclick="passoQtd('aQtd',10)">+10</button><button onclick="passoQtd('aQtd',50)">+50</button><button onclick="$('aQtd').value=''">Limpar</button></div>
+        <div class="c-info" id="aInfo"></div>
+      </div>
+
+      <button class="lnk-add" id="aBtnObs" onclick="this.hidden=true;$('aBoxObs').hidden=false;$('aObs').focus()">+ Adicionar observação</button>
+      <div id="aBoxObs" hidden><label>Observação</label><textarea id="aObs" rows="2" placeholder="Ex: sala 2, prateleira B…"></textarea></div>
+
+      <div class="f-foot"><button class="btn big full" id="aBtnFim" onclick="addConcluir()">Concluir</button></div>
     </div>
   </div>
 </div>

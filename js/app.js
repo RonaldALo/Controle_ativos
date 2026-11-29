@@ -24,7 +24,7 @@ const qtdDe = i => Math.max(1, Number(i.qtd) || 1);
 const totalItens = arr => arr.reduce((s, i) => s + qtdDe(i), 0);
 let condSel = '';
 let ultimoSalvo = null;            // evita "Já lido" do item que acabou de ser salvo
-let SEQ = LS.get('seq', null);   // leitura contínua: { tipo, marca, modelo, estado, obsFixa, n }
+let SEQ = LS.get('seq', null); if (SEQ && SEQ.doAdicionar) SEQ = null;   // leitura contínua: { tipo, marca, modelo, estado, obsFixa, n }
 let campoAlvo = null;
 
 // URL fixa no código; localidade pode vir no link (?local=GVO)
@@ -115,7 +115,7 @@ function render(){
         <small>${ehDup(i)?'<span class="dupx">⚠ dup</span> ':''}${i.obs?'💬 ':''}${esc((i.lidoEm||'').slice(11,16))}</small>
       </div>
     </div>`).join('')
-    : `<div class="empty"><div class="big">${itens.length?'🔎':'📷'}</div>${itens.length?'Nada encontrado.':'Nenhum item ainda.<br>Toque em <b>Escanear</b> para começar.'}</div>`;
+    : `<div class="empty"><div class="big">${itens.length?'🔎':'📷'}</div>${itens.length?'Nada encontrado.':'Nenhum item ainda.<br>Toque em <b>＋ Adicionar</b> para começar.'}</div>`;
 }
 
 /* ========= FORMULÁRIO ========= */
@@ -156,7 +156,7 @@ function renderModelos(){
   $('catModelo').innerHTML = '<option value="">Selecione o modelo…</option>' +
     lista.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('') +
     (legado ? `<option value="__legado">${esc(atual)} (registro antigo)</option>` : '') +
-    '<option value="__nc">Modelo não cadastrado</option>';
+    (atual === NAO_CAD ? '<option value="__nc">Modelo não cadastrado</option>' : '');
   $('catModelo').value = lista.includes(atual) ? atual : legado ? '__legado' : atual === NAO_CAD ? '__nc' : '';
   avisoNaoCad();
   atualizarModoQtd();
@@ -477,7 +477,9 @@ async function trocarCamera(){
 }
 function fecharScanner(){
   SC.ativo = false; SC.pausado = false; fechar('ovScan'); pararCamera(); limparCandidato();
-  $('seqSalvo').hidden = true; $('obsPop').hidden = true; render();
+  $('seqSalvo').hidden = true; $('obsPop').hidden = true;
+  if (SEQ && SEQ.doAdicionar) { SEQ = null; if ($('ovAdd').classList.contains('show')) renderAddItem(); }
+  render();
   if (campoAlvo && !$('ovForm').classList.contains('show')) { abrir('ovForm'); campoAlvo = null; }
 }
 
@@ -485,6 +487,8 @@ function fecharScanner(){
 function atualizarSeqBar(){
   const on = !!SEQ && !campoAlvo;
   $('seqBar').hidden = !on;
+  $('seqBar').querySelector('button').hidden = !!(SEQ && SEQ.doAdicionar);          // "Trocar modelo" não se aplica no Adicionar
+  $('seqBar').querySelectorAll('button')[1].textContent = (SEQ && SEQ.doAdicionar) ? 'Concluir' : 'Encerrar';
   if (on) { $('sbDesc').textContent = `${descModelo(SEQ)}${SEQ.condicao ? ' · '+SEQ.condicao : ''} · ${SEQ.estado}`; $('sbCount').textContent = SEQ.n || 0; }
 }
 function salvarSeq(codigo){
@@ -495,7 +499,8 @@ function salvarSeq(codigo){
   }
   const item = { id: novoId(), lidoEm: agoraBR(), tipo: SEQ.tipo, estado: SEQ.estado, serial, patrimonio: '',
                  marca: SEQ.marca, modelo: SEQ.modelo, obs: SEQ.obsFixa || '', condicao: SEQ.condicao || '', qtd: 1 };
-  itens.unshift(item); SEQ.n = (SEQ.n||0) + 1; LS.set('seq', SEQ); LS.set('itens', itens);
+  itens.unshift(item); SEQ.n = (SEQ.n||0) + 1; LS.set('itens', itens);
+  if (SEQ.doAdicionar) AD.agora.unshift(item.id); else LS.set('seq', SEQ);
   beep(); SC.ultimoId = item.id; atualizarSeqBar();
   $('ssSerial').textContent = '✔ ' + serial;
   $('ssModelo').textContent = `${descModelo(item)} · ${itens.length} na lista`;
@@ -527,6 +532,7 @@ function trocarModeloSeq(){
   toast('Leia o próximo item e escolha o novo modelo');
 }
 function encerrarSeq(){
+  if (SEQ && SEQ.doAdicionar) { fecharScanner(); return; }
   SEQ = null; LS.set('seq', null); LS.set('repetir', false);
   if ($('ovScan').classList.contains('show')) fecharScanner(); else render();
   toast('Leitura contínua encerrada');
@@ -539,83 +545,124 @@ window.addEventListener('load', () => {
   }
 });
 
-/* ========= CONTAGEM (periféricos sem serial) ========= */
-let CT = { tipo:'', nome:'', cond:'', estado:ESTADO_INI };
-// Só periféricos podem ser contados. Monitor, computador, celular… são sempre por número de série.
-function tiposContaveis(){
-  const doCatalogo = Object.entries(CATALOGO).filter(([, l]) => l.some(m => MQ.includes(m))).map(([t]) => t);
-  const lista = [...new Set([...TC, ...doCatalogo])];
-  return TIPOS.filter(([t]) => lista.includes(t));
-}
-function modelosContados(){
-  const out = [];
-  Object.entries(CATALOGO).forEach(([t, lista]) => lista.forEach(m => { if (MQ.includes(m)) out.push({ tipo:t, nome:m }); }));
-  return out;
-}
-function resumoContado(tipo, nome){
-  const arr = itens.filter(i => !i.serial && i.tipo===tipo && nomeCat(i)===nome);
+/* ========= ADICIONAR: tipo → modelo → serial ou quantidade =========
+   O técnico só escolhe o que tem na mão. O config.js decide:
+   modelo em MODELOS_QUANTIDADE → contagem; senão → número de série (digitar ou escanear). */
+let AD = { tipo:'', nome:'', cond:'', estado:ESTADO_INI, agora:[] };
+const tiposComModelo = () => TIPOS.filter(([t]) => (CATALOGO[t] || []).length);
+function resumoModelo(tipo, nome){
+  const arr = itens.filter(i => i.tipo===tipo && nomeCat(i)===nome);
   if (!arr.length) return '';
+  if (!MQ.includes(nome)) return `${arr.length} lido${arr.length>1?'s':''}`;
   const por = {}; arr.forEach(i => { const k = i.condicao || 'un.'; por[k] = (por[k]||0) + qtdDe(i); });
   return Object.entries(por).map(([k,n]) => k==='un.' ? `${n} un.` : `${n} ${k.toLowerCase()}${n>1?'s':''}`).join(' · ');
 }
-function abrirConta(){
+function abrirAdd(){
   if (!configOk()) { abrirConfig(); toast('Escolha seu nome e a localidade primeiro','warn'); return; }
-  renderContaModelos(); $('contaPasso1').hidden = false; $('contaPasso2').hidden = true; abrir('ovConta');
-  $('ovConta').querySelector('.sheet').scrollTop = 0;
+  AD = { tipo:'', nome:'', cond:'', estado:ESTADO_INI, agora:[] };
+  addPasso('tipo'); abrir('ovAdd');
 }
-function fecharConta(){ fechar('ovConta'); render(); }
-function contaVoltar(){ renderContaModelos(); $('contaPasso2').hidden = true; $('contaPasso1').hidden = false; $('ovConta').querySelector('.sheet').scrollTop = 0; }
-function renderContaModelos(){
-  const ms = modelosContados();
-  if (!ms.length) { $('contaModelos').innerHTML = '<div class="c-info">Nenhum modelo configurado para contagem. Adicione em <b>MODELOS_QUANTIDADE</b> no config.js.</div>'; return; }
-  const tipos = [...new Set(ms.map(m => m.tipo))];
-  $('contaModelos').innerHTML = tipos.map(t => `<div class="cgrupo"><h4>${icone(t)} ${esc(t)}</h4><div class="cgrid">` +
-    ms.map((m,k) => m.tipo!==t ? '' : `<button class="ccard ${resumoContado(m.tipo, m.nome)?'feito':''}" onclick="contaModelo(${k})"><b>${esc(m.nome)}</b><small>${resumoContado(m.tipo, m.nome) || 'não contado'}</small></button>`).join('') +
-    `</div></div>`).join('') +
-    `<div class="cgrupo"><div class="cgrid"><button class="ccard outro" onclick="contaModelo(-1)"><b>＋ Modelo não cadastrado</b><small>teclado, mouse ou cabo fora da lista</small></button></div></div>`;
-}
-function contaModelo(k){
-  const outro = k < 0;
-  const m = outro ? { tipo: '', nome:'' } : modelosContados()[k];
-  CT = { tipo:m.tipo, nome:m.nome, cond:'', estado:ESTADO_INI, outro };
-  $('cOutro').hidden = !outro;
-  $('cIco').textContent = outro ? '＋' : icone(m.tipo); $('cModelo').textContent = outro ? 'Modelo não cadastrado' : m.nome;
-  $('cTipo').textContent = outro ? 'Escolha o tipo e descreva o modelo' : m.tipo + ' · sem número de série';
-  $('cQtd').value = ''; $('cObs').value = '';
-  $('cBoxObs').hidden = !outro; $('cBtnObs').hidden = outro;
-  $('cLblObs').textContent = outro ? 'Descreva o modelo (obrigatório)' : 'Observação';
-  $('cObs').placeholder = outro ? 'Ex: teclado Logitech MK120, preto, com fio' : 'Ex: caixa lacrada, sala 2…';
-  renderContaPasso2();
-  $('contaPasso1').hidden = true; $('contaPasso2').hidden = false;
-  $('ovConta').querySelector('.sheet').scrollTop = 0;
-}
-function renderContaPasso2(){
-  if (CT.outro) $('cTipos').innerHTML = tiposContaveis().map(([t,i]) => `<button class="${t===CT.tipo?'on':''}" onclick="CT.tipo='${t}';renderContaPasso2()">${i} ${t}</button>`).join('');
-  const temCond = TC.includes(CT.tipo);
-  $('cBoxCond').hidden = !temCond;
-  $('cPasso2Resto').hidden = CT.outro && !CT.tipo;   // no "outro periférico", o resto só aparece depois do tipo
-  $('cCond').innerHTML = CONDICOES.map(c => `<button class="${c===CT.cond?'on':''}" onclick="CT.cond='${c}';renderContaPasso2()">${c}</button>`).join('');
-  $('cEstados').innerHTML = ESTADOS.map(e => `<button class="${e===CT.estado?'on':''}" onclick="CT.estado='${e}';renderContaPasso2()">${e}</button>`).join('');
-  const ja = resumoContado(CT.tipo, CT.nome);
-  $('cInfo').innerHTML = ja ? `Já contado nesta lista: <b>${ja}</b>. Se salvar com a mesma condição e estado, a quantidade é <b>somada</b>.` : '';
-}
-function salvarConta(){
-  const qtd = parseInt($('cQtd').value) || 0;
-  if (CT.outro && !CT.tipo) { toast('Escolha o tipo: teclado, mouse ou cabo','warn'); return; }
-  if (TC.includes(CT.tipo) && !CT.cond) { toast('Escolha a condição: Novo ou Usado','warn'); return; }
-  if (qtd < 1) { toast('Informe a quantidade','warn'); return; }
-  let marca, modelo;
-  if (CT.outro) {
-    if (!$('cObs').value.trim()) { toast('Descreva o modelo na observação','warn'); $('cObs').focus(); return; }
-    marca = ''; modelo = NAO_CAD; CT.nome = NAO_CAD;
-  } else { const [m1, ...resto] = CT.nome.split(' '); marca = m1; modelo = resto.join(' '); }
-  const d = { tipo:CT.tipo, marca, modelo, condicao: TC.includes(CT.tipo) ? CT.cond : '', estado:CT.estado,
-              qtd, serial:'', patrimonio:'', obs: $('cObs').value.trim() };
-  if (!somarContagem(d)) {
-    itens.unshift({ id: novoId(), lidoEm: agoraBR(), ...d }); persistir();
-    toast(`✔ ${CT.nome} · ${d.condicao ? d.condicao+' · ' : ''}${qtd} un.`);
+function fecharAdd(){ fechar('ovAdd'); render(); }
+function addPasso(p){
+  $('aPTipo').hidden = p!=='tipo'; $('aPModelo').hidden = p!=='modelo'; $('aPItem').hidden = p!=='item';
+  if (p==='tipo') {
+    $('aTipos').innerHTML = tiposComModelo().map(([t,i]) => {
+      const n = totalItens(itens.filter(x => x.tipo===t));
+      return `<button class="tbtn" onclick="AD.tipo='${t}';addPasso('modelo')"><i>${i}</i><b>${esc(t)}</b>${n ? `<small>${n} na lista</small>` : ''}</button>`;
+    }).join('');
   }
-  beep(); contaVoltar();
+  if (p==='modelo') {
+    $('aTipoTit').textContent = `${icone(AD.tipo)} ${AD.tipo}`;
+    $('aModelos').innerHTML = (CATALOGO[AD.tipo] || []).map((m,k) => {
+      const r = resumoModelo(AD.tipo, m), cont = MQ.includes(m);
+      return `<button class="ccard ${r?'feito':''}" onclick="addModelo(${k})"><b>${esc(m)}</b>
+        <small><span class="modo ${cont?'q':'s'}">${cont ? 'contagem' : 'com serial'}</span>${r ? ' · '+r : ''}</small></button>`;
+    }).join('');
+  }
+  if (p==='item') renderAddItem();
+  $('ovAdd').querySelector('.sheet').scrollTop = 0;
+}
+function addModelo(k){
+  AD.nome = CATALOGO[AD.tipo][k]; AD.cond = ''; AD.estado = ESTADO_INI; AD.agora = [];
+  $('aSerial').value = ''; $('aQtd').value = ''; $('aObs').value = ''; $('aBoxObs').hidden = true; $('aBtnObs').hidden = false;
+  addPasso('item');
+}
+const addContado = () => MQ.includes(AD.nome);
+function renderAddItem(){
+  const cont = addContado();
+  $('aIco').textContent = icone(AD.tipo); $('aModeloTit').textContent = AD.nome;
+  $('aModo').textContent = AD.tipo + (cont ? ' · sem número de série (contagem)' : ' · com número de série');
+  $('aBoxCond').hidden = !TC.includes(AD.tipo);
+  $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c===AD.cond?'on':''}" onclick="AD.cond='${c}';renderAddItem()">${c}</button>`).join('');
+  $('aEstados').innerHTML = ESTADOS.map(e => `<button class="${e===AD.estado?'on':''}" onclick="AD.estado='${e}';renderAddItem()">${e}</button>`).join('');
+  $('aSerialBox').hidden = cont; $('aQtdBox').hidden = !cont;
+  if (cont) {
+    const ja = resumoModelo(AD.tipo, AD.nome);
+    $('aInfo').innerHTML = ja ? `Já contado nesta lista: <b>${ja}</b>. Com a mesma condição e estado, a quantidade é <b>somada</b>.` : '';
+    $('aBtnFim').textContent = 'Salvar contagem';
+  } else {
+    AD.agora = AD.agora.filter(id => itens.some(i => i.id===id));
+    const lista = AD.agora.map(id => itens.find(i => i.id===id));
+    $('aLista').innerHTML = lista.length ? `<div class="al-tit">Adicionados agora <b>${lista.length}</b></div>` +
+      lista.map(i => `<div class="al-item"><span class="mono">${esc(i.serial)}</span><button onclick="addDesfazer('${i.id}')" aria-label="Remover">✕</button></div>`).join('') : '';
+    $('aBtnFim').textContent = lista.length ? `Concluir · ${lista.length} adicionado${lista.length>1?'s':''}` : 'Concluir';
+  }
+}
+function condOk(){
+  if (TC.includes(AD.tipo) && !AD.cond) { toast('Escolha a condição: Novo ou Usado','warn'); return false; }
+  return true;
+}
+function addNovoSerial(serial, silencioso){
+  serial = (serial||'').trim().toUpperCase();
+  if (!serial) { if (!silencioso) toast('Digite o número de série','warn'); return false; }
+  if (itens.some(i => (i.serial||'').toUpperCase()===serial)) {
+    toast(`Já está na lista: ${serial}`,'warn'); if (navigator.vibrate) navigator.vibrate([60,60,60]);
+    if ($('aSerial').value.trim().toUpperCase() === serial) $('aSerial').value = '';
+    return false;
+  }
+  const [marca, ...resto] = AD.nome.split(' ');
+  const item = { id: novoId(), lidoEm: agoraBR(), tipo:AD.tipo, marca, modelo:resto.join(' '), estado:AD.estado,
+                 condicao: TC.includes(AD.tipo) ? AD.cond : '', serial, patrimonio:'', obs: $('aObs').value.trim(), qtd:1 };
+  itens.unshift(item); AD.agora.unshift(item.id); LS.set('itens', itens);
+  return item;
+}
+function addSerialDigitado(){
+  if (!condOk()) return;
+  const it = addNovoSerial($('aSerial').value);
+  if (!it) return;
+  beep(); toast(`✔ ${it.serial}`); $('aSerial').value = ''; renderAddItem(); $('aSerial').focus();
+}
+function addEscanear(){
+  if (!condOk()) return;
+  const [marca, ...resto] = AD.nome.split(' ');
+  SEQ = { tipo:AD.tipo, marca, modelo:resto.join(' '), estado:AD.estado, condicao: TC.includes(AD.tipo) ? AD.cond : '',
+          obsFixa: $('aObs').value.trim(), n: AD.agora.length, doAdicionar:true };
+  abrirScanner();
+}
+function addDesfazer(id){
+  itens = itens.filter(i => i.id!==id); AD.agora = AD.agora.filter(x => x!==id); persistir(); renderAddItem();
+}
+function addConcluir(){
+  if (!addContado()) {
+    const n = AD.agora.length;
+    if ($('aSerial').value.trim()) { if (!condOk()) return; const it = addNovoSerial($('aSerial').value); if (it) { beep(); $('aSerial').value = ''; } }
+    fecharAdd(); if (n || AD.agora.length) toast(`✔ ${AD.agora.length} ${AD.nome} adicionado${AD.agora.length>1?'s':''}`);
+    return;
+  }
+  if (!condOk()) return;
+  const qtd = parseInt($('aQtd').value) || 0;
+  if (qtd < 1) { toast('Informe a quantidade','warn'); return; }
+  const [marca, ...resto] = AD.nome.split(' ');
+  const d = { tipo:AD.tipo, marca, modelo:resto.join(' '), condicao: TC.includes(AD.tipo) ? AD.cond : '', estado:AD.estado,
+              qtd, serial:'', patrimonio:'', obs: $('aObs').value.trim() };
+  if (!somarContagem(d)) { itens.unshift({ id: novoId(), lidoEm: agoraBR(), ...d }); persistir(); toast(`✔ ${AD.nome} · ${d.condicao ? d.condicao+' · ' : ''}${qtd} un.`); }
+  beep(); addPasso('modelo');
+}
+// Botão "Digitar" dentro da câmera: volta para o campo de serial (ou abre o formulário fora do Adicionar)
+function digitarDoScanner(){
+  const doAdd = SEQ && SEQ.doAdicionar;
+  fecharScanner();
+  if (doAdd) setTimeout(() => $('aSerial').focus(), 200); else abrirForm();
 }
 
 /* ========= CONFIG ========= */
