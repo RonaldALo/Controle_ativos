@@ -3293,3 +3293,50 @@ body.travado {
   color: var(--txt);
   font-weight: 600
 }
+
+/* Status do topo: texto em bloco (não quebra em colunas) */
+.hero-st {
+  align-items: flex-start
+}
+
+.hero-st i {
+  margin-top: 6px
+}
+
+.hs-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0
+}
+
+.hs-txt b {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--txt)
+}
+
+.hero-st.ok .hs-txt b {
+  color: var(--ok)
+}
+
+.hero-st.pend .hs-txt b {
+  color: var(--warn)
+}
+
+.hs-txt small {
+  font-size: 13px;
+  color: var(--mut);
+  line-height: 1.4
+}
+
+/* Mensagem de lista vazia na mesma linha */
+#lista .empty strong {
+  display: inline;
+  font-weight: 600;
+  color: var(--txt)
+}
+
+#lista .empty b {
+  display: inline
+}

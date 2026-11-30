@@ -75,9 +75,9 @@ const nItens = n => `${n} ${n === 1 ? 'item' : 'itens'}`;
 function resumoEnvios() {
   const hoje = agoraBR().slice(0, 10);
   const doDia = hist.filter(h => (h.quando || '').startsWith(hoje) && h.local === cfg.localidade);
-  if (!doDia.length) { const u = hist[0]; return `Tudo enviado · último envio ${esc(u.quando.slice(0, 16))} (${nItens(u.un ?? u.qtd)})`; }
+  if (!doDia.length) { const u = hist[0]; return `Último envio em ${esc(u.quando.slice(0, 10))} às ${esc(u.quando.slice(11, 16))} · ${nItens(u.un ?? u.qtd)}`; }
   const tot = doDia.reduce((s, h) => s + (h.un ?? h.qtd), 0);
-  return `Tudo enviado · hoje: <b>${nItens(tot)}</b> em ${doDia.length} envio${doDia.length > 1 ? 's' : ''} · último às ${esc(doDia[0].quando.slice(11, 16))}`;
+  return `Hoje: ${nItens(tot)} em ${doDia.length} envio${doDia.length > 1 ? 's' : ''} · último às ${esc(doDia[0].quando.slice(11, 16))}`;
 }
 const descModelo = o => [o.marca, o.modelo].filter(Boolean).join(' ') || 'sem modelo';
 const classeEstado = e => ({ 'Em uso': 'ok', 'Estoque': 'est', 'Defeito': 'def', 'Descarte': 'desc' }[e] || '');
@@ -92,10 +92,11 @@ function render() {
   const ehDup = i => dup[(i.serial || '').toUpperCase()] > 1;
   const nDup = itens.filter(ehDup).length, ult = hist[0];
 
+  const linha = (cls, titulo, sub) => `<div class="hero-st ${cls}"><i></i><div class="hs-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`;
   const status = itens.length
-    ? `<div class="hero-st pend"><i></i>Aguardando envio${nDup ? ` · <span class="w">⚠ ${nDup} duplicado${nDup > 1 ? 's' : ''}</span>` : ''}</div>`
-    : ult ? `<div class="hero-st ok"><i></i>${resumoEnvios()}</div>`
-      : `<div class="hero-st"><i></i>Pronto para começar</div>`;
+    ? linha('pend', 'Aguardando envio', nDup ? `<span class="w">⚠ ${nDup} serial${nDup > 1 ? 's' : ''} duplicado${nDup > 1 ? 's' : ''}</span>` : 'Toque em Enviar quando terminar')
+    : ult ? linha('ok', 'Tudo enviado', resumoEnvios())
+      : linha('', 'Pronto para começar', '');
   const tot = totalItens(itens);
   if (configOk()) $('hero').innerHTML = `<div class="hero-n"><b>${tot}</b><span>${tot === 1 ? 'item' : 'itens'}</span></div>${status}`;
 
@@ -124,7 +125,7 @@ function render() {
         <small>${ehDup(i) ? '<span class="dupx">⚠ dup</span> ' : ''}${i.obs ? '💬 ' : ''}${esc((i.lidoEm || '').slice(11, 16))}</small>
       </div>
     </div>`).join('')
-    : `<div class="empty"><div class="big">${itens.length ? '🔎' : '📷'}</div>${itens.length ? 'Nada encontrado.' : 'Nenhum item ainda.<br>Toque em <b>＋ Adicionar</b> para começar.'}</div>`;
+    : `<div class="empty"><div class="big">${itens.length ? '🔎' : '📦'}</div>${itens.length ? 'Nada encontrado.' : 'Nenhum item na lista.<br>Toque em <strong>＋ Adicionar</strong> para começar.'}</div>`;
 }
 
 /* ========= FORMULÁRIO ========= */
