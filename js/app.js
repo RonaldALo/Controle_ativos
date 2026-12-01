@@ -883,7 +883,7 @@ async function enviar() {
   try {
     const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), signal: ctl.signal });
     const j = await r.json();
-    if (!j.ok) throw new Error(j.erro);
+    if (!j.ok) { const er = new Error(j.erro); er.msg = j.msg; throw er; }   // msg: motivo explicado pelo servidor
     const unid = totalItens(lista);
     hist.unshift({ lote, qtd: j.qtd, un: unid, quando: agoraBR(), local: cfg.localidade }); LS.set('hist', hist.slice(0, 50));
     itens = itens.filter(i => !ids.has(i.id)); LS.set('envioPendente', null);
@@ -892,7 +892,8 @@ async function enviar() {
   } catch (e) {
     toast(e.name === 'AbortError'
       ? 'A planilha não respondeu a tempo. Seus itens continuam salvos — confira a internet e tente de novo.'
-      : 'Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
+      : e.msg ? `Não enviado: ${e.msg} Seus itens continuam salvos.`
+        : 'Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
   } finally {
     clearTimeout(limite);
     btn.disabled = false; btn.innerHTML = svgI('up') + ' Confirmar envio';
@@ -981,6 +982,8 @@ async function api(corpo) {
   if (!j.ok) {
     if (j.erro === 'senha') { sairRel(); toast('Senha incorreta', 'err'); }
     else if (j.erro === 'Lote vazio') { sairRel(); toast('Apps Script desatualizado: publique a nova versão do Code.gs', 'err'); }
+    else if (j.erro === 'bloqueado' || j.erro === 'sem_senha') { sairRel(); toast(j.msg, 'err'); }   // muitas tentativas / senha não configurada
+    else if (j.msg) toast(j.msg, 'err');                                                            // outras mensagens do servidor
     const e = new Error(j.erro); e.tratado = true; throw e;
   }
   return j;

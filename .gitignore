@@ -1,0 +1,10 @@
+# Código do servidor (Google Apps Script): fica só no seu computador e no Apps Script.
+# O repositório é público — nunca publique este arquivo.
+code.gs
+*.gs
+
+# Arquivos do sistema/editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
