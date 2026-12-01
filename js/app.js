@@ -119,7 +119,7 @@ function render() {
         </div>`
       : `<p class="sum-note">${ult ? resumoEnvios() : 'Toque no <b>+</b> para adicionar o primeiro item.'}</p>`;
     $('hero').innerHTML = `<div class="sum"><div class="sum-top"><div><span class="lbl">Nesta lista</span>
-      <div class="big">${tot}<small>${tot === 1 ? 'item' : 'itens'}</small></div></div>${pill}</div>${det}</div>`;
+      <div class="sum-n">${tot}<small>${tot === 1 ? 'item' : 'itens'}</small></div></div>${pill}</div>${det}</div>`;
   }
 
   $('seqAtiva').innerHTML = SEQ ? `<div class="seq-card">
@@ -132,9 +132,9 @@ function render() {
   $('boxBusca').hidden = itens.length < 6;
   const porEstado = {}; itens.forEach(i => porEstado[i.estado] = (porEstado[i.estado] || 0) + 1);
   if (filtro && !(filtro === '__dup' ? nDupItens : porEstado[filtro])) filtro = '';
-  const chip = (v, txt, n, cls = '') => `<button class="${cls}${filtro === v ? ' on' : ''}" onclick="setFiltro('${esc(v)}')">${esc(txt)} <em>${n}</em></button>`;
+  const chip = (v, txt, n, cls = '') => `<button class="${cls}${filtro === v ? ' on' : ''}" aria-pressed="${filtro === v}" onclick="setFiltro('${esc(v)}')">${esc(txt)} <em>${n}</em></button>`;
   $('filtros').innerHTML = itens.length >= 3
-    ? chip('', 'Todos', itens.length) + Object.keys(porEstado).map(e => chip(e, e, porEstado[e])).join('') + (nDupItens ? chip('__dup', 'Repetidos', nDupItens, 'w') : '')
+    ? chip('', 'Todos', itens.length) + [...ESTADOS.filter(e => porEstado[e]), ...Object.keys(porEstado).filter(e => !ESTADOS.includes(e))].map(e => chip(e, e, porEstado[e])).join('') + (nDupItens ? chip('__dup', 'Repetidos', nDupItens, 'w') : '')
     : '';
 
   const q = $('busca').value.trim().toLowerCase();
@@ -146,7 +146,7 @@ function render() {
 
   $('lista').classList.toggle('list', vis.length > 0);
   $('lista').innerHTML = vis.length ? vis.map(i => `
-    <div class="item${ehDup(i) ? ' dup' : ''}" onclick="editar('${i.id}')">
+    <div class="item${ehDup(i) ? ' dup' : ''}" role="button" tabindex="0" onclick="editar('${i.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();editar('${i.id}')}">
       <div class="ico">${iconeTipo(i.tipo)}</div>
       <div class="info">
         <b>${esc(descModelo(i) === 'sem modelo' ? i.tipo : descModelo(i))}</b>
@@ -162,11 +162,10 @@ function render() {
 
 /* ========= FORMULÁRIO ========= */
 function renderTipos() {
-  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" onclick="selecionarTipo('${t}')">${iconeTipo(t)}${esc(t)}</button>`).join('');
-  $('estados').innerHTML = ESTADOS.map(e => `<button class="${e === estadoSel ? 'on' : ''}" onclick="estadoSel='${e}';renderTipos()">${e}</button>`).join('');
-  const on = $('types').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" aria-pressed="${t === tipoSel}" onclick="selecionarTipo('${t}')">${iconeTipo(t)}${esc(t)}</button>`).join('');
+  $('estados').innerHTML = ESTADOS.map(e => `<button class="${e === estadoSel ? 'on' : ''}" aria-pressed="${e === estadoSel}" onclick="estadoSel='${e}';renderTipos()">${e}</button>`).join('');
   $('boxCond').hidden = !TC.includes(tipoSel);
-  $('conds').innerHTML = CONDICOES.map(c => `<button class="${c === condSel ? 'on' : ''}" onclick="condSel='${c}';renderTipos()">${c}</button>`).join('');
+  $('conds').innerHTML = CONDICOES.map(c => `<button class="${c === condSel ? 'on' : ''}" aria-pressed="${c === condSel}" onclick="condSel='${c}';renderTipos()">${c}</button>`).join('');
   renderModelos();
 }
 // Modelo sem serial → esconde o serial e mostra a quantidade
@@ -263,6 +262,7 @@ function abrirForm(dados = {}) {
     b3.textContent = 'Cancelar'; b3.className = 'btn sec'; b3.onclick = fecharForm; b3.hidden = false;
   }
   atualizarSugestoes(); renderTipos(); abrir('ovForm');
+  requestAnimationFrame(() => { const on = $('types').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); });
   $('ovForm').querySelector('.sheet').scrollTop = 0;
   if (!dados.serial && novo) setTimeout(() => $('serial').focus(), 250);
 }
@@ -610,6 +610,7 @@ function abrirAdd() {
 }
 function fecharAdd() { fechar('ovAdd'); render(); }
 function addPasso(p) {
+  $('ovAdd').querySelector('.sheet').classList.remove('fixa');   // altura fixa só no passo 2 com busca
   $('aPTipo').hidden = p !== 'tipo'; $('aPModelo').hidden = p !== 'modelo'; $('aPItem').hidden = p !== 'item';
   if (p === 'tipo') {
     $('aTipos').innerHTML = tiposComModelo().map(([t, i]) => {
@@ -622,6 +623,7 @@ function addPasso(p) {
     $('aTipoTit').innerHTML = `${iconeTipo(AD.tipo)}${esc(AD.tipo)}`;
     $('aModCont').textContent = `${cat.length} opç${cat.length === 1 ? 'ão' : 'ões'}`;
     $('aModHint').hidden = muitos; $('aBuscaBox').hidden = !muitos; $('aBuscaMod').value = '';
+    $('ovAdd').querySelector('.sheet').classList.toggle('fixa', muitos);   // não "pula" enquanto digita
     renderModelosAdd();
   }
   if (p === 'item') renderAddItem();
@@ -688,7 +690,7 @@ function renderModelosAdd() {
       const nl = f.vers.reduce((s, v) => s + lidos(v.nome), 0);
       return `<div class="m-fam"><div class="m-fam-h"><b>${marcarBusca(f.base, q)}</b><small>${f.vers.length} versões${nl ? ` · <em>${nl} lido${nl > 1 ? 's' : ''}</em>` : ''}</small></div>
         <div class="m-vers">${f.vers.map(v => { const n = lidos(v.nome);
-          return `<button class="m-ver${n ? ' feito' : ''}" onclick="addModelo(${v.k})">${marcarBusca(v.ver, q)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div></div>`;
+          return `<button class="m-ver${n ? ' feito' : ''}" aria-label="${esc(v.nome)}${n ? ` (${n} lido${n > 1 ? 's' : ''})` : ''}" onclick="addModelo(${v.k})">${marcarBusca(v.ver, q)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div></div>`;
     }).join('')}</div>`;
     if (g.solos.length) h += `<div class="cgrid">${g.solos.map(s => {
       const r = resumoModelo(AD.tipo, s.nome), cont = MQ.includes(s.nome);
@@ -718,8 +720,8 @@ function renderAddItem() {
   $('aBtnFim').className = cont ? 'btn big full' : 'btn big full sec';   // com serial, a ação principal é "Escanear"
   $('aModo').textContent = AD.tipo + (cont ? ' · sem número de série (contagem)' : ' · com número de série');
   $('aBoxCond').hidden = !TC.includes(AD.tipo);
-  $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c === AD.cond ? 'on' : ''}" onclick="AD.cond='${c}';renderAddItem()">${c}</button>`).join('');
-  $('aEstados').innerHTML = ESTADOS.map(e => `<button class="${e === AD.estado ? 'on' : ''}" onclick="AD.estado='${e}';renderAddItem()">${e}</button>`).join('');
+  $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c === AD.cond ? 'on' : ''}" aria-pressed="${c === AD.cond}" onclick="AD.cond='${c}';renderAddItem()">${c}</button>`).join('');
+  $('aEstados').innerHTML = ESTADOS.map(e => `<button class="${e === AD.estado ? 'on' : ''}" aria-pressed="${e === AD.estado}" onclick="AD.estado='${e}';renderAddItem()">${e}</button>`).join('');
   $('aSerialBox').hidden = cont; $('aQtdBox').hidden = !cont;
   if (cont) {
     const ja = resumoModelo(AD.tipo, AD.nome);
@@ -837,9 +839,10 @@ async function enviar() {
     const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.erro);
-    hist.unshift({ lote, qtd: j.qtd, un: totalItens(itens), quando: agoraBR(), local: cfg.localidade }); LS.set('hist', hist.slice(0, 50));
+    const unid = totalItens(itens);
+    hist.unshift({ lote, qtd: j.qtd, un: unid, quando: agoraBR(), local: cfg.localidade }); LS.set('hist', hist.slice(0, 50));
     itens = []; persistir(); fechar('ovEnvio');
-    toast(`✔ ${j.qtd} itens enviados para a aba ${j.aba || cfg.localidade}`);
+    toast(`✔ ${nItens(unid)} enviados para a aba ${j.aba || cfg.localidade}`);
   } catch (e) {
     toast('Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
   } finally {
@@ -1018,11 +1021,12 @@ function renderGeral() {
       <div class="kpi bad"><b>${fmt(est.defeito + est.descarte)}</b><span>defeito / descarte</span></div>
     </div>
     ${barraEstado}
+    <div class="dica-rola no-print" hidden>Arraste a tabela para o lado para ver todas as colunas →</div>
     <div class="ovwrap" style="${feitas ? '' : 'display:none'}"><table class="ovt"><thead><tr><th>Localidade</th>${tipos.map(t => `<th class="num"><span class="th-t">${iconeTipo(t)}${esc(t)}</span></th>`).join('')}<th class="num tot">Total</th><th>Último envio</th><th></th></tr></thead><tbody>` +
     comEnvio.map(({ l, r }) => {
       const li = itens.filter(i => i.localidade === l);
       const dup = r.dups.size ? `<span class="rep" title="Seriais lidos mais de uma vez — veja no detalhe">${svgI('alert')}${r.dups.size} repetido${r.dups.size > 1 ? 's' : ''}</span>` : '';
-      return `<tr class="lrow" onclick="abrirLocal('${esc(l).replace(/'/g, "\'")}')">
+      return `<tr class="lrow" tabindex="0" data-loc="${esc(l)}" aria-label="Abrir ${esc(l)}" onclick="abrirLocal(this.dataset.loc)" onkeydown="if(event.key==='Enter')abrirLocal(this.dataset.loc)">
         <td class="loc"><span class="lnome">${esc(l)}</span>${dup}</td>
         ${tipos.map(t => { const n = conta(li, t); return `<td class="num${n ? '' : ' zero'}" data-l="${esc(t)}">${n ? fmt(n) : '<span class="muted">—</span>'}</td>`; }).join('')}
         <td class="num tot">${fmt(r.n)}</td>
@@ -1031,10 +1035,17 @@ function renderGeral() {
     `</tbody></table></div>
     ${!feitas ? '<div class="rel-vazio"><b>Nenhum envio neste mês</b>Escolha outro mês nas setas acima.</div>' : ''}
     ${semEnvio.length ? `<div class="sem-envio"><span class="se-tit">Sem envio no mês <b>${semEnvio.length}</b></span>
-      <div class="se-lista">${semEnvio.map(({ l }) => `<button onclick="abrirLocal('${esc(l).replace(/'/g, "\'")}')">${esc(l)}</button>`).join('')}</div></div>` : ''}
+      <div class="se-lista">${semEnvio.map(({ l }) => `<button data-loc="${esc(l)}" onclick="abrirLocal(this.dataset.loc)">${esc(l)}</button>`).join('')}</div></div>` : ''}
     <div class="doc-foot"><span>Inventário de Ativos · ${esc(nomeMes($('fMes').value))}</span><span>Gerado em ${esc(agoraBR().slice(0, 16))}</span></div>
   </article>`;
+  dicaRolagem();
 }
+// Tablet: avisa quando a tabela da visão geral não cabe e precisa rolar de lado
+function dicaRolagem() {
+  const w = document.querySelector('.ovwrap'), d = document.querySelector('.dica-rola');
+  if (w && d) d.hidden = !(w.scrollWidth > w.clientWidth + 4);
+}
+window.addEventListener('resize', dicaRolagem, { passive: true });
 
 /* --- DETALHE DA LOCALIDADE --- */
 // Voltar para a visão geral: botão, tecla Esc ou botão "voltar" do navegador/celular
@@ -1209,7 +1220,7 @@ function renderItensLocal() {
   const cont = {}; base.forEach(i => cont[i.tipo] = (cont[i.tipo] || 0) + 1);
   if (REL.fTipo && !cont[REL.fTipo]) REL.fTipo = '';
   $('locTipos').innerHTML = [['', 'Todos', base.length], ...Object.keys(cont).map(t => [t, t, cont[t]])]
-    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" onclick="REL.fTipo='${esc(v)}';REL.pagL=0;renderItensLocal()">${v ? iconeTipo(v) : ''}${esc(t)}<small>${fmt(n)}</small></button>`).join('');
+    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" aria-pressed="${REL.fTipo === v}" onclick="REL.fTipo='${esc(v)}';REL.pagL=0;renderItensLocal()">${v ? iconeTipo(v) : ''}${esc(t)}<small>${fmt(n)}</small></button>`).join('');
   const lista = REL.fTipo ? base.filter(i => i.tipo === REL.fTipo) : base;
   if (!lista.length) { box.innerHTML = '<div class="rel-vazio" style="padding:28px"><b>Nada encontrado</b>Ajuste a busca ou os filtros.</div>'; return; }
   const totalPag = Math.ceil(lista.length / POR_PAG_LOCAL);
