@@ -14,9 +14,21 @@ const LOCALIDADES = ['CTG', 'CEC', 'GVO', 'DFM'];
    O técnico escolhe na lista; "Outro (digitar)" abre campos para digitar à mão. */
 const CATALOGO = {
   Desktop: ['Dell OptiPlex 3080', 'Dell OptiPlex 7090', 'Lenovo ThinkCentre M70q', 'HP ProDesk 400'],
-  Notebook: ['Dell Latitude 5420', 'Lenovo ThinkPad E14', 'HP ProBook 440'],
+  // Versões do mesmo modelo (só muda o fim do nome) aparecem juntas num card: "ThinkPad E14" → Gen 1, Gen 2…
+  Notebook: [
+    'Lenovo ThinkPad E14 Gen 1', 'Lenovo ThinkPad E14 Gen 2', 'Lenovo ThinkPad E14 Gen 3', 'Lenovo ThinkPad E14 Gen 4', 'Lenovo ThinkPad E14 Gen 5', 
+    'Lenovo ThinkPad T14 Gen 1', 'Lenovo ThinkPad T14 Gen 2', 'Lenovo ThinkPad T14 Gen 3', 'Lenovo ThinkPad T14 Gen 4','Lenovo ThinkPad T14 Gen 5','Lenovo ThinkPad T14 Gen 6',
+    'Lenovo ThinkPad T490', 'Lenovo ThinkPad T495',
+    'HP ProBook 440 G6', 'HP ProBook 440 G7', 'HP ProBook 440 G8', 'HP ProBook 440 G9', 'HP ProBook 440 G10',
+    'HP EliteBook 840 G8', 'HP EliteBook 840 G9'
+  ],
   Monitor: ['Dell P2422H', 'LG 24MK430H', 'AOC 24B1H'],
-  Celular: ['Samsung Galaxy A54', 'Motorola Moto G84', 'Apple iPhone 13'],
+  Celular: [
+    'Samsung Galaxy A14', 'Samsung Galaxy A34', 'Samsung Galaxy A54',
+    'Motorola Moto G54', 'Motorola Moto G84',
+    'Apple iPhone 11', 'Apple iPhone 12', 'Apple iPhone 13', 'Apple iPhone 14',
+    'Xiaomi Redmi Note 12'
+  ],
   Teclado: ['Logitech K120', 'Dell KB216', 'Multilaser TC193', 'Logitech K270 sem fio'],
   Mouse: ['Logitech M90', 'Dell MS116', 'Multilaser MO255', 'Logitech M170 sem fio'],
   Impressora: ['HP LaserJet M404', 'Epson L3250', 'Brother DCP-L2540'],

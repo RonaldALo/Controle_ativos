@@ -36,6 +36,11 @@ LS.set('cfg', cfg);
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icone = t => (TIPOS.find(x => x[0] === t) || ['', '📦'])[1];
+// Ícones desenhados (sprite no index.html). Tipo novo criado no config.js sem ícone desenhado → usa o emoji dele.
+const IC_TIPO = { Desktop: 'tower', Notebook: 'laptop', Monitor: 'monitor', Celular: 'phone', Teclado: 'keyboard', Mouse: 'mouse', Impressora: 'printer', Cabo: 'plug', Outro: 'pkg' };
+const svgI = (nome, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
+const iconeTipo = (t, cls = 'ic') => IC_TIPO[t] ? svgI(IC_TIPO[t], cls) : `<span class="emo">${esc(icone(t))}</span>`;
+const iniciais = nome => { const p = String(nome || '').trim().split(/\s+/).filter(Boolean); return ((p[0] || '')[0] || '') + (p.length > 1 ? p[p.length - 1][0] : ''); };
 // Abrir/fechar janelas. Enquanto alguma estiver aberta, a página de trás fica travada (não rola).
 const abrir = id => { $(id).classList.add('show'); travarFundo(); };
 const fechar = id => { $(id).classList.remove('show'); travarFundo(); };
@@ -82,23 +87,40 @@ function resumoEnvios() {
 const descModelo = o => [o.marca, o.modelo].filter(Boolean).join(' ') || 'sem modelo';
 const classeEstado = e => ({ 'Em uso': 'ok', 'Estoque': 'est', 'Defeito': 'def', 'Descarte': 'desc' }[e] || '');
 
+// Filtro da lista: '' (todos), um estado (ex: 'Defeito') ou '__dup' (seriais repetidos)
+let filtro = '';
+function setFiltro(f) { filtro = filtro === f ? '' : f; render(); }
 function render() {
-  $('quem').innerHTML = configOk() ? `${esc(cfg.tecnico)} · ${esc(cfg.localidade)} <span class="trocar">trocar</span>` : 'Toque aqui para escolher técnico e localidade';
-  if (!configOk()) {
-    $('hero').innerHTML = `<div class="setup"><b>Antes de começar</b><span>Informe seu nome e a localidade do inventário.</span>
-      <button class="btn big full" onclick="abrirConfig()">Escolher técnico e localidade</button></div>`;
-  }
+  const ok = configOk();
+  $('quem').innerHTML = `<span>${ok ? `${esc(cfg.tecnico)} · ${esc(cfg.localidade)}` : 'Escolher técnico e localidade'}</span>${svgI('down', 'ic sm')}`;
+  $('quem').classList.toggle('falta', !ok);
+  $('btnCfg').innerHTML = ok && iniciais(cfg.tecnico) ? esc(iniciais(cfg.tecnico).toUpperCase()) : svgI('sliders');
+
   const dup = contarDuplicados();
   const ehDup = i => dup[(i.serial || '').toUpperCase()] > 1;
-  const nDup = itens.filter(ehDup).length, ult = hist[0];
-
-  const linha = (cls, titulo, sub) => `<div class="hero-st ${cls}"><i></i><div class="hs-txt"><b>${titulo}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`;
-  const status = itens.length
-    ? linha('pend', 'Aguardando envio', nDup ? `<span class="w">⚠ ${nDup} serial${nDup > 1 ? 's' : ''} duplicado${nDup > 1 ? 's' : ''}</span>` : 'Toque em Enviar quando terminar')
-    : ult ? linha('ok', 'Tudo enviado', resumoEnvios())
-      : linha('', 'Pronto para começar', '');
+  const nRep = Object.values(dup).filter(n => n > 1).length;     // seriais diferentes que aparecem mais de uma vez
+  const nDupItens = itens.filter(ehDup).length, ult = hist[0];
   const tot = totalItens(itens);
-  if (configOk()) $('hero').innerHTML = `<div class="hero-n"><b>${tot}</b><span>${tot === 1 ? 'item' : 'itens'}</span></div>${status}`;
+
+  // Resumo do topo
+  if (!ok) {
+    $('hero').innerHTML = `<div class="sum setup"><b>Antes de começar</b><span>Informe seu nome e a localidade do inventário.</span>
+      <button class="btn big full" onclick="abrirConfig()">Escolher técnico e localidade</button></div>`;
+  } else {
+    const pill = itens.length ? '<span class="pill pend"><i></i>Aguardando envio</span>'
+      : ult ? '<span class="pill ok"><i></i>Tudo enviado</span>' : '<span class="pill"><i></i>Pronto para começar</span>';
+    const nTipos = new Set(itens.map(i => i.tipo)).size;
+    const det = itens.length
+      ? `<div class="sum-grid">
+          <div><b>${itens.length}</b><span>${itens.length === 1 ? 'registro' : 'registros'}</span></div>
+          <div><b>${nTipos}</b><span>${nTipos === 1 ? 'tipo' : 'tipos'}</span></div>
+          ${nRep ? `<button class="w" onclick="setFiltro('__dup')"><b>${nRep}</b><span>serial${nRep > 1 ? 's' : ''} repetido${nRep > 1 ? 's' : ''}</span></button>`
+        : '<div><b>0</b><span>repetidos</span></div>'}
+        </div>`
+      : `<p class="sum-note">${ult ? resumoEnvios() : 'Toque no <b>+</b> para adicionar o primeiro item.'}</p>`;
+    $('hero').innerHTML = `<div class="sum"><div class="sum-top"><div><span class="lbl">Nesta lista</span>
+      <div class="big">${tot}<small>${tot === 1 ? 'item' : 'itens'}</small></div></div>${pill}</div>${det}</div>`;
+  }
 
   $('seqAtiva').innerHTML = SEQ ? `<div class="seq-card">
       <div><small>Leitura contínua ativa</small><b>${esc(SEQ.tipo)} · ${esc(descModelo(SEQ))}</b>
@@ -106,31 +128,41 @@ function render() {
       <div class="seq-acts"><button class="btn" onclick="abrirScanner()">Continuar</button><button class="btn sec" onclick="encerrarSeq()">Encerrar</button></div>
     </div>` : '';
 
+  // Busca (a partir de 6 itens) e filtros por estado (a partir de 3)
   $('boxBusca').hidden = itens.length < 6;
+  const porEstado = {}; itens.forEach(i => porEstado[i.estado] = (porEstado[i.estado] || 0) + 1);
+  if (filtro && !(filtro === '__dup' ? nDupItens : porEstado[filtro])) filtro = '';
+  const chip = (v, txt, n, cls = '') => `<button class="${cls}${filtro === v ? ' on' : ''}" onclick="setFiltro('${esc(v)}')">${esc(txt)} <em>${n}</em></button>`;
+  $('filtros').innerHTML = itens.length >= 3
+    ? chip('', 'Todos', itens.length) + Object.keys(porEstado).map(e => chip(e, e, porEstado[e])).join('') + (nDupItens ? chip('__dup', 'Repetidos', nDupItens, 'w') : '')
+    : '';
+
   const q = $('busca').value.trim().toLowerCase();
-  const vis = q ? itens.filter(i => [i.serial, i.patrimonio, i.marca, i.modelo, i.obs, i.tipo].join(' ').toLowerCase().includes(q)) : itens;
-  $('tituloLista').textContent = 'Itens lidos';
+  let vis = q ? itens.filter(i => [i.serial, i.patrimonio, i.marca, i.modelo, i.obs, i.tipo].join(' ').toLowerCase().includes(q)) : itens;
+  if (filtro) vis = vis.filter(i => filtro === '__dup' ? ehDup(i) : i.estado === filtro);
+  $('tituloLista').textContent = filtro === '__dup' ? 'Seriais repetidos' : filtro || 'Itens lidos';
   $('btnEnviar').disabled = !itens.length;
   $('nEnviar').textContent = tot || '';
 
+  $('lista').classList.toggle('list', vis.length > 0);
   $('lista').innerHTML = vis.length ? vis.map(i => `
-    <div class="item" onclick="editar('${i.id}')">
-      <div class="ico">${icone(i.tipo)}</div>
+    <div class="item${ehDup(i) ? ' dup' : ''}" onclick="editar('${i.id}')">
+      <div class="ico">${iconeTipo(i.tipo)}</div>
       <div class="info">
         <b>${esc(descModelo(i) === 'sem modelo' ? i.tipo : descModelo(i))}</b>
-        <div class="meta">${i.serial ? esc(i.serial) : `<span class="un">${qtdDe(i)} un.</span>`}${i.condicao ? ' · ' + esc(i.condicao) : ''}${i.patrimonio ? ' · PAT ' + esc(i.patrimonio) : ''}</div>
+        <div class="meta">${i.serial ? `<span class="mono">${esc(i.serial)}</span>` : `<span class="un">${qtdDe(i)} un.</span>`}${i.condicao ? ' · ' + esc(i.condicao) : ''}${i.patrimonio ? ' · PAT ' + esc(i.patrimonio) : ''}</div>
       </div>
       <div class="right">
         <span class="tag ${classeEstado(i.estado)}">${esc(i.estado)}</span>
-        <small>${ehDup(i) ? '<span class="dupx">⚠ dup</span> ' : ''}${i.obs ? '💬 ' : ''}${esc((i.lidoEm || '').slice(11, 16))}</small>
+        <small>${ehDup(i) ? `<span class="dupx">${svgI('alert', 'ic sm')}Repetido</span>` : `${i.obs ? svgI('note', 'ic sm') : ''}${esc((i.lidoEm || '').slice(11, 16))}`}</small>
       </div>
     </div>`).join('')
-    : `<div class="empty"><div class="big">${itens.length ? '🔎' : '📦'}</div>${itens.length ? 'Nada encontrado.' : 'Nenhum item na lista.<br>Toque em <strong>＋ Adicionar</strong> para começar.'}</div>`;
+    : `<div class="empty">${svgI(itens.length ? 'search' : 'pkg')}<p>${itens.length ? 'Nada encontrado.' : 'Nenhum item na lista.<br>Toque no <strong>+</strong> para começar.'}</p></div>`;
 }
 
 /* ========= FORMULÁRIO ========= */
 function renderTipos() {
-  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" onclick="selecionarTipo('${t}')"><i>${i}</i>${t}</button>`).join('');
+  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" onclick="selecionarTipo('${t}')">${iconeTipo(t)}${esc(t)}</button>`).join('');
   $('estados').innerHTML = ESTADOS.map(e => `<button class="${e === estadoSel ? 'on' : ''}" onclick="estadoSel='${e}';renderTipos()">${e}</button>`).join('');
   const on = $('types').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   $('boxCond').hidden = !TC.includes(tipoSel);
@@ -582,29 +614,108 @@ function addPasso(p) {
   if (p === 'tipo') {
     $('aTipos').innerHTML = tiposComModelo().map(([t, i]) => {
       const n = totalItens(itens.filter(x => x.tipo === t));
-      return `<button class="tbtn" onclick="AD.tipo='${t}';addPasso('modelo')"><i>${i}</i><b>${esc(t)}</b>${n ? `<small>${n} na lista</small>` : ''}</button>`;
+      return `<button class="tbtn${n ? ' has' : ''}" onclick="AD.tipo='${t}';addPasso('modelo')">${n ? `<em title="${n} na lista">${n}</em>` : ''}${iconeTipo(t, 'ic lg')}<b>${esc(t)}</b></button>`;
     }).join('');
   }
   if (p === 'modelo') {
-    $('aTipoTit').textContent = `${icone(AD.tipo)} ${AD.tipo}`;
-    $('aModelos').innerHTML = (CATALOGO[AD.tipo] || []).map((m, k) => {
-      const r = resumoModelo(AD.tipo, m), cont = MQ.includes(m);
-      return `<button class="ccard ${r ? 'feito' : ''}" onclick="addModelo(${k})"><b>${esc(m)}</b>
-        <small><span class="modo ${cont ? 'q' : 's'}">${cont ? 'contagem' : 'com serial'}</span>${r ? ' · ' + r : ''}</small></button>`;
-    }).join('');
+    const cat = CATALOGO[AD.tipo] || [], muitos = cat.length > LIMITE_BUSCA_MOD;
+    $('aTipoTit').innerHTML = `${iconeTipo(AD.tipo)}${esc(AD.tipo)}`;
+    $('aModCont').textContent = `${cat.length} opç${cat.length === 1 ? 'ão' : 'ões'}`;
+    $('aModHint').hidden = muitos; $('aBuscaBox').hidden = !muitos; $('aBuscaMod').value = '';
+    renderModelosAdd();
   }
   if (p === 'item') renderAddItem();
   $('ovAdd').querySelector('.sheet').scrollTop = 0;
 }
+/* ---- Passo 2: modelos agrupados por versão ----
+   Nomes do catálogo que só mudam no fim viram um card com botões de versão:
+   "Lenovo ThinkPad E14 Gen 3" → marca "Lenovo" · modelo "ThinkPad E14" · versão "Gen 3"
+   "HP ProBook 440 G9"         → marca "HP"     · modelo "ProBook 440"  · versão "G9"
+   Se só existir um nome com aquele começo, ele aparece como card simples. */
+const LIMITE_BUSCA_MOD = 8;   // acima disso aparecem a busca e os recentes
+function separarModelo(nome) {
+  const p = nome.split(' '), marca = p.shift();
+  const gen = nome.match(/^(.*?)\s+(Gen\s?\d+)$/i);
+  if (gen) return { marca, base: gen[1].split(' ').slice(1).join(' '), ver: gen[2] };
+  return { marca, base: p.slice(0, -1).join(' '), ver: p[p.length - 1] || '' };
+}
+function agruparModelos(lista) {   // lista: [{ nome, k }] → [{ marca, itens, fams: [{ base, vers }], solos }]
+  const marcas = [];
+  lista.forEach(m => {
+    const s = separarModelo(m.nome);
+    let g = marcas.find(x => x.marca === s.marca); if (!g) marcas.push(g = { marca: s.marca, itens: [] });
+    g.itens.push({ ...m, ...s });
+  });
+  marcas.forEach(g => {
+    const conta = {}; g.itens.forEach(i => conta[i.base] = (conta[i.base] || 0) + 1);
+    g.fams = []; g.solos = [];
+    g.itens.forEach(i => {
+      if (i.base && conta[i.base] > 1) { let f = g.fams.find(x => x.base === i.base); if (!f) g.fams.push(f = { base: i.base, vers: [] }); f.vers.push(i); }
+      else g.solos.push(i);
+    });
+  });
+  return marcas;
+}
+const normBusca = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function marcarBusca(txt, q) {   // destaca o trecho buscado, ignorando acento e maiúscula
+  const i = q ? normBusca(txt).indexOf(q) : -1;
+  return i < 0 ? esc(txt) : esc(txt.slice(0, i)) + '<mark>' + esc(txt.slice(i, i + q.length)) + '</mark>' + esc(txt.slice(i + q.length));
+}
+// Recentes: os 3 últimos modelos escolhidos de cada tipo, neste celular
+const recentesModelo = tipo => (LS.get('recentes', {})[tipo] || []).filter(n => (CATALOGO[tipo] || []).includes(n));
+function guardarRecente(tipo, nome) {
+  const r = LS.get('recentes', {});
+  r[tipo] = [nome, ...(r[tipo] || []).filter(x => x !== nome)].slice(0, 3);
+  LS.set('recentes', r);
+}
+const semMarca = nome => nome.split(' ').slice(1).join(' ') || nome;
+function renderModelosAdd() {
+  const cat = CATALOGO[AD.tipo] || [], muitos = cat.length > LIMITE_BUSCA_MOD;
+  const busca = muitos ? $('aBuscaMod').value.trim() : '', q = normBusca(busca);
+  $('aBuscaBox').classList.toggle('has', !!q);
+  const todos = cat.map((nome, k) => ({ nome, k }));
+  const vis = q ? todos.filter(m => normBusca(m.nome).includes(q)) : todos;
+  const variasMarcas = agruparModelos(todos).length > 1;
+  const lidos = nome => totalItens(itens.filter(i => i.tipo === AD.tipo && nomeCat(i) === nome));
+  let html = '';
+  const rec = muitos && !q ? recentesModelo(AD.tipo) : [];
+  if (rec.length) html += `<div class="m-sec">Recentes</div><div class="m-recs">${rec.map(n =>
+    `<button class="m-rec" onclick="addModelo(${cat.indexOf(n)})">${svgI('clock', 'ic sm')}${esc(semMarca(n))}</button>`).join('')}</div>`;
+  if (q) html += `<div class="m-sec">${vis.length} resultado${vis.length === 1 ? '' : 's'}</div>`;
+  html += agruparModelos(vis).map(g => {
+    let h = variasMarcas ? `<div class="m-marca">${esc(g.marca)}<span>${g.itens.length} opç${g.itens.length === 1 ? 'ão' : 'ões'}</span></div>` : '';
+    if (g.fams.length) h += `<div class="m-fams">${g.fams.map(f => {
+      const nl = f.vers.reduce((s, v) => s + lidos(v.nome), 0);
+      return `<div class="m-fam"><div class="m-fam-h"><b>${marcarBusca(f.base, q)}</b><small>${f.vers.length} versões${nl ? ` · <em>${nl} lido${nl > 1 ? 's' : ''}</em>` : ''}</small></div>
+        <div class="m-vers">${f.vers.map(v => { const n = lidos(v.nome);
+          return `<button class="m-ver${n ? ' feito' : ''}" onclick="addModelo(${v.k})">${marcarBusca(v.ver, q)}${n ? `<i>${n}</i>` : ''}</button>`; }).join('')}</div></div>`;
+    }).join('')}</div>`;
+    if (g.solos.length) h += `<div class="cgrid">${g.solos.map(s => {
+      const r = resumoModelo(AD.tipo, s.nome), cont = MQ.includes(s.nome);
+      return `<button class="ccard ${r ? 'feito' : ''}" onclick="addModelo(${s.k})"><b>${marcarBusca(variasMarcas ? semMarca(s.nome) : s.nome, q)}</b>
+        <small><span class="modo ${cont ? 'q' : 's'}">${cont ? 'contagem' : 'com serial'}</span>${r ? ' · ' + r : ''}</small></button>`;
+    }).join('')}</div>`;
+    return h;
+  }).join('');
+  if (q && !vis.length) html += `<div class="m-vazio">Nada encontrado para “${esc(busca)}”.</div>`;
+  html += `<button class="m-outro" onclick="addOutroModelo()">${svgI('plus', 'ic sm')}Outro modelo (não está na lista)</button>`;
+  $('aModelos').innerHTML = html;
+}
+// "Outro modelo": abre o formulário completo com "Modelo não cadastrado" (descrição obrigatória)
+function addOutroModelo() {
+  const t = AD.tipo; fechar('ovAdd');
+  abrirForm({ tipo: t, marca: '', modelo: NAO_CAD });
+}
 function addModelo(k) {
-  AD.nome = CATALOGO[AD.tipo][k]; AD.cond = ''; AD.estado = ESTADO_INI; AD.agora = [];
+  AD.nome = CATALOGO[AD.tipo][k]; guardarRecente(AD.tipo, AD.nome); AD.cond = ''; AD.estado = ESTADO_INI; AD.agora = [];
   $('aSerial').value = ''; $('aQtd').value = ''; $('aObs').value = ''; $('aBoxObs').hidden = true; $('aBtnObs').hidden = false;
   addPasso('item');
 }
 const addContado = () => MQ.includes(AD.nome);
 function renderAddItem() {
   const cont = addContado();
-  $('aIco').textContent = icone(AD.tipo); $('aModeloTit').textContent = AD.nome;
+  $('aIco').innerHTML = iconeTipo(AD.tipo, 'ic lg'); $('aModeloTit').textContent = AD.nome;
+  $('aBtnFim').className = cont ? 'btn big full' : 'btn big full sec';   // com serial, a ação principal é "Escanear"
   $('aModo').textContent = AD.tipo + (cont ? ' · sem número de série (contagem)' : ' · com número de série');
   $('aBoxCond').hidden = !TC.includes(AD.tipo);
   $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c === AD.cond ? 'on' : ''}" onclick="AD.cond='${c}';renderAddItem()">${c}</button>`).join('');
@@ -714,8 +825,8 @@ function confirmarEnvio() {
   if (!cfg.localidade) { abrirConfig(); toast('Selecione a localidade', 'warn'); return; }
   const cont = {}; itens.forEach(i => cont[i.tipo] = (cont[i.tipo] || 0) + qtdDe(i));
   const dupN = Object.values(contarDuplicados()).filter(n => n > 1).length;
-  $('envioResumo').textContent = `${totalItens(itens)} itens · ${cfg.tecnico} · ${cfg.localidade}` + (dupN ? ` · ⚠ ${dupN} serial(is) duplicado(s)` : '');
-  $('envioTipos').innerHTML = Object.entries(cont).map(([t, n]) => `<div><span>${icone(t)} ${t}</span><b>${n}</b></div>`).join('');
+  $('envioResumo').textContent = `${totalItens(itens)} itens · ${cfg.tecnico} · ${cfg.localidade}` + (dupN ? ` · ⚠ ${dupN} serial${dupN > 1 ? 's' : ''} repetido${dupN > 1 ? 's' : ''}` : '');
+  $('envioTipos').innerHTML = Object.entries(cont).map(([t, n]) => `<div><span class="ht">${iconeTipo(t)}${esc(t)}</span><b>${n}</b></div>`).join('');
   abrir('ovEnvio');
 }
 async function enviar() {
@@ -732,7 +843,7 @@ async function enviar() {
   } catch (e) {
     toast('Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
   } finally {
-    btn.disabled = false; btn.innerHTML = '⬆ Confirmar envio';
+    btn.disabled = false; btn.innerHTML = svgI('up') + ' Confirmar envio';
   }
 }
 
@@ -765,17 +876,15 @@ const hojeISO = (off = 0) => { const d = new Date(); d.setDate(d.getDate() - off
 const isoBR = s => s ? s.split('-').reverse().join('/') : '';
 const fmt = n => Number(n).toLocaleString('pt-BR');
 const chaveSerial = i => (i.serial || '').trim().toUpperCase();
-const IC_DOWN = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>';
-const IC_PRINT = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>';
-const IC_CHEV = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
-const IC_BACK = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>';
+const IC_DOWN = svgI('download', 'ic sm');
+const IC_PRINT = svgI('print', 'ic sm');
+const IC_CHEV = svgI('chev');
+const IC_BACK = svgI('back', 'ic sm');
 
 /* --- modo / login --- */
 function setModo(m) {
   document.body.classList.toggle('modo-rel', m === 'rel');
-  $('btnModo').textContent = m === 'rel' ? '📷' : '📊';
-  $('btnModo').title = m === 'rel' ? 'Ir para o coletor' : 'Ir para relatórios';
-  $('btnCfg').style.display = m === 'rel' ? 'none' : '';
+  // "Coletor" (topo) só aparece no painel; o coletor vai para o painel pelo botão "Relatórios" do menu inferior
   try { sessionStorage.setItem('inv_modo', m); } catch (e) { }
   if (m === 'rel') {
     $('quem').textContent = 'Painel de relatórios';
@@ -881,8 +990,16 @@ function renderGeral() {
   const conta = (lista, t) => totalItens(lista.filter(i => i.tipo === t));
   const comEnvio = linhas.filter(x => x.r.n), semEnvio = linhas.filter(x => !x.r.n);
   const feitas = comEnvio.length, total = totalItens(itens);
-  const defDesc = linhas.reduce((s, x) => s + x.r.defeito + x.r.descarte, 0);
+  const soma = k => linhas.reduce((s, x) => s + x.r[k], 0);
+  const est = { uso: soma('uso'), estoque: soma('estoque'), defeito: soma('defeito'), descarte: soma('descarte') };
   const modelos = new Set(itens.map(i => i.tipo + '|' + i.marca + ' ' + i.modelo)).size;
+  const pct = linhas.length ? Math.round(feitas / linhas.length * 100) : 0;
+  const barraEstado = total ? `<div class="estbar">
+      <div class="estbar-top">Ativos por estado <span>${fmt(total)} no total</span></div>
+      <div class="ebar">${[['uso', 'var(--e-uso)'], ['estoque', 'var(--e-est)'], ['defeito', 'var(--e-def)'], ['descarte', 'var(--e-desc)']]
+      .filter(([k]) => est[k]).map(([k, c]) => `<i style="flex:${est[k]};background:${c}"></i>`).join('')}</div>
+      <div class="eleg"><span style="--c:var(--e-uso)">Em uso <b>${fmt(est.uso)}</b></span><span style="--c:var(--e-est)">Estoque <b>${fmt(est.estoque)}</b></span><span style="--c:var(--e-def)">Defeito <b>${fmt(est.defeito)}</b></span><span style="--c:var(--e-desc)">Descarte <b>${fmt(est.descarte)}</b></span></div>
+    </div>` : '';
   $('relView').innerHTML = `<article class="doc">
     <div class="ov-head">
       <div>
@@ -890,30 +1007,31 @@ function renderGeral() {
         <h2>${esc(nomeMes($('fMes').value))}</h2>
       </div>
       <div class="doc-acts no-print">
-        <button class="btn ok" onclick="excelGeral()" ${total ? '' : 'disabled'}>${IC_DOWN} Excel</button>
-        <button class="btn ghost" onclick="window.print()">${IC_PRINT} PDF</button>
+        <button class="btn" onclick="excelGeral()" ${total ? '' : 'disabled'} title="Baixar Excel">${IC_DOWN}<span>Excel</span></button>
+        <button class="btn sec" onclick="window.print()" title="Imprimir / PDF">${IC_PRINT}<span>PDF</span></button>
       </div>
     </div>
     <div class="kpis k4 ov-kpis">
       <div class="kpi main"><b>${fmt(total)}</b><span>ativos inventariados</span></div>
-      <div class="kpi"><b>${feitas}<small> / ${linhas.length}</small></b><span>localidades com envio</span></div>
+      <div class="kpi"><b>${feitas}<small> / ${linhas.length}</small></b><span>localidades com envio</span><div class="kprog"><i style="width:${pct}%"></i></div></div>
       <div class="kpi"><b>${fmt(modelos)}</b><span>modelos diferentes</span></div>
-      <div class="kpi"><b>${fmt(defDesc)}</b><span>defeito / descarte</span></div>
+      <div class="kpi bad"><b>${fmt(est.defeito + est.descarte)}</b><span>defeito / descarte</span></div>
     </div>
-    <div class="tblwrap ovwrap" style="max-height:none;${feitas ? '' : 'display:none'}"><table class="ovt"><thead><tr><th>Localidade</th>${tipos.map(t => `<th class="num">${esc(t)}</th>`).join('')}<th class="num tot">Total</th><th>Último envio</th><th></th></tr></thead><tbody>` +
+    ${barraEstado}
+    <div class="ovwrap" style="${feitas ? '' : 'display:none'}"><table class="ovt"><thead><tr><th>Localidade</th>${tipos.map(t => `<th class="num"><span class="th-t">${iconeTipo(t)}${esc(t)}</span></th>`).join('')}<th class="num tot">Total</th><th>Último envio</th><th></th></tr></thead><tbody>` +
     comEnvio.map(({ l, r }) => {
       const li = itens.filter(i => i.localidade === l);
-      const dup = r.dups.size ? `<span class="tagdup" title="${r.dups.size} serial(is) lido(s) mais de uma vez — veja no detalhe">⚠ ${r.dups.size}</span>` : '';
-      return `<tr class="lrow ${r.n ? '' : 'vazio'}" onclick="abrirLocal('${esc(l).replace(/'/g, "\\'")}')">
-        <td class="loc"><span class="lnome">${esc(l)}</span>${r.n ? dup : '<span class="semenvio">sem envio no mês</span>'}</td>
-        ${tipos.map(t => { const n = conta(li, t); return `<td class="num">${n ? fmt(n) : '<span class="muted">—</span>'}</td>`; }).join('')}
-        <td class="num tot">${r.n ? `<b>${fmt(r.n)}</b>` : '<span class="muted">—</span>'}</td>
-        <td>${r.ultimo ? esc(r.ultimo.recebido) : '<span class="muted">—</span>'}</td><td class="chev">${IC_CHEV}</td></tr>`;
-    }).join('') + (total ? `<tr class="totrow"><td>Total</td>${tipos.map(t => `<td class="num">${fmt(conta(itens, t))}</td>`).join('')}<td class="num tot">${fmt(total)}</td><td></td><td></td></tr>` : '') +
+      const dup = r.dups.size ? `<span class="rep" title="Seriais lidos mais de uma vez — veja no detalhe">${svgI('alert')}${r.dups.size} repetido${r.dups.size > 1 ? 's' : ''}</span>` : '';
+      return `<tr class="lrow" onclick="abrirLocal('${esc(l).replace(/'/g, "\'")}')">
+        <td class="loc"><span class="lnome">${esc(l)}</span>${dup}</td>
+        ${tipos.map(t => { const n = conta(li, t); return `<td class="num${n ? '' : ' zero'}" data-l="${esc(t)}">${n ? fmt(n) : '<span class="muted">—</span>'}</td>`; }).join('')}
+        <td class="num tot">${fmt(r.n)}</td>
+        <td class="last">${r.ultimo ? esc(r.ultimo.recebido) : ''}</td><td class="chev">${IC_CHEV}</td></tr>`;
+    }).join('') + (total ? `<tr class="totrow"><td>Total</td>${tipos.map(t => `<td class="num" data-l="${esc(t)}">${fmt(conta(itens, t))}</td>`).join('')}<td class="num tot">${fmt(total)}</td><td></td><td></td></tr>` : '') +
     `</tbody></table></div>
     ${!feitas ? '<div class="rel-vazio"><b>Nenhum envio neste mês</b>Escolha outro mês nas setas acima.</div>' : ''}
     ${semEnvio.length ? `<div class="sem-envio"><span class="se-tit">Sem envio no mês <b>${semEnvio.length}</b></span>
-      <div class="se-lista">${semEnvio.map(({ l }) => `<button onclick="abrirLocal('${esc(l).replace(/'/g, "\\'")}')">${esc(l)}</button>`).join('')}</div></div>` : ''}
+      <div class="se-lista">${semEnvio.map(({ l }) => `<button onclick="abrirLocal('${esc(l).replace(/'/g, "\'")}')">${esc(l)}</button>`).join('')}</div></div>` : ''}
     <div class="doc-foot"><span>Inventário de Ativos · ${esc(nomeMes($('fMes').value))}</span><span>Gerado em ${esc(agoraBR().slice(0, 16))}</span></div>
   </article>`;
 }
@@ -977,18 +1095,27 @@ function calcLocal() {
   };
 }
 const periodoTxt = (de, ate) => de === ate ? isoBR(de) : `${isoBR(de)} a ${isoBR(ate)}`;
+// Estado do ativo: bolinha colorida + nome (mesmas cores do coletor)
 function badgeEstado(e) {
-  const c = { 'Em uso': 'uso', 'Estoque': 'est', 'Defeito': 'def', 'Descarte': 'desc' }[e] || '';
-  return `<span class="badge-e ${c}">${esc(e || '—')}</span>`;
+  return `<span class="tag ${classeEstado(e)}">${esc(e || '—')}</span>`;
 }
+const celTipo = t => `<td class="c-tipo"><span class="tp">${iconeTipo(t)}<span class="tp-n">${esc(t)}</span></span></td>`;
+// Tabela de ativos. No celular cada linha vira um card (classe "cards"); no PDF continua tabela.
 function tabelaItens(arr, c, extra) {
-  return `<div class="tblwrap" style="max-height:none"><table class="tbl"><thead><tr><th>Tipo</th><th>Marca / Modelo</th><th>Serial</th>${c.temPat ? '<th>Patrimônio</th>' : ''}<th>Estado</th><th>Técnico</th><th>Data</th>${extra ? '<th>Obs.</th>' : ''}</tr></thead><tbody>` +
-    arr.map(i => `<tr class="${c.r.dups.has(chaveSerial(i)) ? 'dup' : ''}"><td>${esc(i.tipo)}</td><td>${esc([i.marca, i.modelo].filter(Boolean).join(' '))}</td><td class="mono">${i.serial ? esc(i.serial) : `<span class="un">${qtdDe(i)} un.</span>`}${c.r.dups.has(chaveSerial(i)) ? ' ⚠' : ''}</td>${c.temPat ? `<td class="mono">${esc(i.patrimonio)}</td>` : ''}<td>${badgeEstado(i.estado)}${i.condicao ? ` <span class="cond-tag">${esc(i.condicao)}</span>` : ''}</td><td>${esc(i.tecnico)}</td><td>${esc(i.recebido)}</td>${extra ? `<td>${esc(i.obs)}</td>` : ''}</tr>`).join('') +
+  return `<div class="tblwrap cards" style="max-height:none"><table class="tbl"><thead><tr><th>Tipo</th><th>Marca / Modelo</th><th>Serial</th>${c.temPat ? '<th>Patrimônio</th>' : ''}<th>Estado</th><th>Técnico</th><th>Data</th>${extra ? '<th>Obs.</th>' : ''}</tr></thead><tbody>` +
+    arr.map(i => {
+      const dup = c.r.dups.has(chaveSerial(i));
+      return `<tr class="${dup ? 'dup' : ''}">${celTipo(i.tipo)}<td class="c-mod">${esc([i.marca, i.modelo].filter(Boolean).join(' ') || i.tipo)}</td>` +
+        `<td class="c-ser">${i.serial ? `<span class="mono">${esc(i.serial)}</span>` : `<span class="un">${qtdDe(i)} un.</span>`}${dup ? `<span class="rep">${svgI('alert')}Repetido</span>` : ''}</td>` +
+        `${c.temPat ? `<td class="c-pat mono">${esc(i.patrimonio)}</td>` : ''}` +
+        `<td class="c-est">${badgeEstado(i.estado)}${i.condicao ? ` <span class="cond-tag">${esc(i.condicao)}</span>` : ''}</td>` +
+        `<td class="c-tec">${esc(i.tecnico)}</td><td class="c-dat">${esc(i.recebido)}</td>${extra ? `<td class="c-obs">${esc(i.obs)}</td>` : ''}</tr>`;
+    }).join('') +
     '</tbody></table></div>';
 }
 function tabelaDif(arr) {
   return `<table class="tbl"><thead><tr><th>Tipo</th><th>Marca / Modelo</th><th>Serial</th><th>Visto em</th></tr></thead><tbody>` +
-    arr.map(i => `<tr><td>${esc(i.tipo)}</td><td>${esc([i.marca, i.modelo].filter(Boolean).join(' '))}</td><td class="mono">${esc(i.serial)}</td><td>${esc(i.recebido)}</td></tr>`).join('') + '</tbody></table>';
+    arr.map(i => `<tr>${celTipo(i.tipo)}<td>${esc([i.marca, i.modelo].filter(Boolean).join(' '))}</td><td class="mono">${esc(i.serial)}</td><td>${esc(i.recebido)}</td></tr>`).join('') + '</tbody></table>';
 }
 
 function renderLocal() {
@@ -996,55 +1123,55 @@ function renderLocal() {
   const c = calcLocal(), r = c.r, l = REL.local, mes = nomeMes($('fMes').value);
   REL._c = c;
   const voltar = `<div class="det-bar no-print">
-      <button class="det-back" onclick="voltarGeral()" title="Voltar (Esc)">${IC_BACK}<span>Todas as localidades</span></button>
+      <button class="det-back" onclick="voltarGeral()" title="Voltar para todas as localidades (Esc)">${IC_BACK}<span>Todas as localidades</span></button>
       <div class="det-crumb"><span>${esc(mes)}</span><span class="sep">/</span><b>${esc(l)}</b></div>
       <div class="det-acts">
-        <button class="btn ok" onclick="excelLocal()" ${r.n ? '' : 'disabled'}>${IC_DOWN} Excel</button>
-        <button class="btn ghost" onclick="pdfLocal()" ${r.n ? '' : 'disabled'}>${IC_PRINT} PDF</button>
+        <button class="btn" onclick="excelLocal()" ${r.n ? '' : 'disabled'} title="Baixar Excel">${IC_DOWN}<span>Excel</span></button>
+        <button class="btn sec" onclick="pdfLocal()" ${r.n ? '' : 'disabled'} title="Imprimir / PDF">${IC_PRINT}<span>PDF</span></button>
       </div></div>`;
-  const acoes = '';
   const cab = `<div class="doc-head">
       <div><div class="eyebrow">Relatório de inventário${REL.tec ? ' · técnico: ' + esc(REL.tec) : ''}</div><h2>${esc(l)}</h2>
-        <div class="meta" style="text-transform:none">${esc(mes)}${r.ultimo ? ` &nbsp;·&nbsp; último envio <b>${esc(r.ultimo.recebido)}</b>` : ''}</div></div>${acoes}</div>`;
+        <div class="meta">${esc(mes)}${r.ultimo ? ` · último envio <b>${esc(r.ultimo.recebido)}</b>` : ''}</div></div></div>`;
 
   if (!r.n) {
     $('relView').innerHTML = `<article class="doc">${voltar}${cab}<div class="rel-vazio"><b>Sem inventário neste mês</b>Nenhum ativo de ${esc(l)} foi enviado em ${esc(mes)}${REL.tec ? ' por ' + esc(REL.tec) : ''}.</div></article>`;
     return;
   }
-  const maxT = Math.max(...c.porTipo.map(x => x.n));
   let cmpHtml;
   if (c.cmp) {
     cmpHtml = `<div class="cmp">
-        <div class="ok"><b>${fmt(c.cmp.mantidos)}</b><span>permaneceram</span></div>
-        <div class="novo"><b>${fmt(c.cmp.novos.length)}</b><span>entraram</span></div>
-        <div class="falta"><b>${fmt(c.cmp.faltando.length)}</b><span>saíram</span></div></div>
+        <div class="ok"><b>${svgI('check', 'ic sm')}${fmt(c.cmp.mantidos)}</b><span>permaneceram</span></div>
+        <div class="novo"><b>${svgI('in', 'ic sm')}${fmt(c.cmp.novos.length)}</b><span>entraram</span></div>
+        <div class="falta"><b>${svgI('out', 'ic sm')}${fmt(c.cmp.faltando.length)}</b><span>saíram</span></div></div>
       <div class="cmp-note">Comparado com o inventário de <b>${esc(periodoTxt(c.cmp.de, c.cmp.ate))}</b> (${fmt(c.cmp.totalAnt)} ativos).</div>
       ${c.cmp.faltando.length ? `<button class="lnk no-print" onclick="verDif('faltando')">Ver o que saiu (${c.cmp.faltando.length}) ›</button>` : ''}
-      ${c.cmp.novos.length ? `<button class="lnk no-print" style="margin-left:14px" onclick="verDif('novos')">Ver o que entrou (${c.cmp.novos.length}) ›</button>` : ''}`;
+      ${c.cmp.novos.length ? `<button class="lnk no-print" onclick="verDif('novos')">Ver o que entrou (${c.cmp.novos.length}) ›</button>` : ''}`;
   } else {
     cmpHtml = `<div class="cmp-note">${REL.tec ? 'A comparação considera a equipe toda. Escolha "Todos os técnicos" para ver.' : 'Não há inventário anterior desta localidade. Este passa a ser a referência.'}</div>`;
   }
+  const maxTec = Math.max(1, ...c.tecCont.map(x => x.n));
+  const equipe = c.tecCont.map(x => `<div class="tm"><span class="av">${esc(iniciais(x.t).toUpperCase())}</span><span class="tm-n">${esc(x.t)}</span><b>${fmt(x.n)}</b><div class="tm-bar"><i style="width:${Math.round(x.n / maxTec * 100)}%"></i></div></div>`).join('');
 
   $('relView').innerHTML = `<article class="doc">${voltar}${cab}
     <div class="kpis k4">
       <div class="kpi main"><b>${fmt(r.n)}</b><span>ativos inventariados</span></div>
       <div class="kpi"><b>${fmt(c.saldo.length)}</b><span>modelos diferentes</span></div>
       <div class="kpi bad"><b>${fmt(r.defeito + r.descarte)}</b><span>defeito / descarte</span></div>
-      <div class="kpi warn"><b>${fmt(r.dups.size)}</b><span>seriais duplicados</span></div>
+      <div class="kpi warn"><b>${fmt(r.dups.size)}</b><span>serial${r.dups.size === 1 ? '' : 's'} repetido${r.dups.size === 1 ? '' : 's'}</span></div>
     </div>
     <div class="doc-grid">
       <section><h3>Comparação com o inventário anterior</h3>${cmpHtml}</section>
-      <section><h3>Equipe</h3><div class="equipe">${c.tecCont.map(x => `<div><span>${esc(x.t)}</span><b>${fmt(x.n)}</b></div>`).join('')}</div></section>
+      <section><h3>Equipe <span>${c.tecCont.length} técnico${c.tecCont.length === 1 ? '' : 's'}</span></h3><div class="team">${equipe}</div></section>
     </div>
     <div id="difBox"></div>
     ${saldoHtml(c)}
     <section class="no-print">
       <div class="sec-head"><h3>Ativos inventariados</h3>
         <div class="tools">
-          <select id="locEstado" onchange="REL.fEstado=this.value;REL.pagL=0;renderItensLocal()">
+          <select id="locEstado" aria-label="Estado" onchange="REL.fEstado=this.value;REL.pagL=0;renderItensLocal()">
             <option value="">Todos os estados</option>${ESTADOS.map(e => `<option ${REL.fEstado === e ? 'selected' : ''}>${e}</option>`).join('')}
           </select>
-          <input id="locBusca" placeholder="Buscar serial, modelo, técnico…" value="${esc(REL.buscaLocal)}" oninput="REL.buscaLocal=this.value;REL.pagL=0;renderItensLocal()">
+          <input id="locBusca" aria-label="Buscar" placeholder="Buscar serial, modelo, técnico…" value="${esc(REL.buscaLocal)}" oninput="REL.buscaLocal=this.value;REL.pagL=0;renderItensLocal()">
         </div>
       </div>
       <div class="filters" id="locTipos"></div>
@@ -1058,18 +1185,19 @@ function renderLocal() {
 }
 function saldoHtml(c) {
   if (!c.saldo.length) return '';
-  const sinal = d => d > 0 ? `<b class="pos">+${fmt(d)}</b>` : d < 0 ? `<b class="neg">−${fmt(-d)}</b>` : '<span class="muted">0</span>';
+  const sinal = d => d > 0 ? `<span class="dif pos">+${fmt(d)}</span>` : d < 0 ? `<span class="dif neg">−${fmt(-d)}</span>` : '<span class="dif zero">0</span>';
+  const modelo = x => `<span class="tp">${iconeTipo(x.tipo)}${esc(x.modelo)}</span>`;
   const corpo = c.cmp
-    ? `<thead><tr><th>Tipo</th><th>Modelo</th><th class="num">Anterior</th><th class="num">Atual</th><th class="num">Diferença</th></tr></thead><tbody>` +
-    c.saldo.map(x => `<tr><td>${esc(x.tipo)}</td><td>${esc(x.modelo)}</td><td class="num">${fmt(x.ant)}</td><td class="num"><b>${fmt(x.atual)}</b></td><td class="num">${sinal(x.dif)}</td></tr>`).join('')
-    : `<thead><tr><th>Tipo</th><th>Modelo</th><th class="num">Quantidade</th></tr></thead><tbody>` +
-    c.saldo.map(x => `<tr><td>${esc(x.tipo)}</td><td>${esc(x.modelo)}</td><td class="num"><b>${fmt(x.atual)}</b></td></tr>`).join('');
-  return `<section><h3>${c.cmp ? 'Saldo por modelo · anterior × atual' : 'Quantidade por modelo'}</h3><div class="scrollbox saldo"><table class="tbl">${corpo}</tbody></table></div></section>`;
+    ? `<thead><tr><th class="c-tipo-s">Tipo</th><th>Modelo</th><th class="num c-ant">Anterior</th><th class="num">Atual</th><th class="num">Diferença</th></tr></thead><tbody>` +
+    c.saldo.map(x => `<tr><td class="c-tipo-s">${esc(x.tipo)}</td><td>${modelo(x)}</td><td class="num c-ant">${fmt(x.ant)}</td><td class="num"><b>${fmt(x.atual)}</b></td><td class="num">${sinal(x.dif)}</td></tr>`).join('')
+    : `<thead><tr><th class="c-tipo-s">Tipo</th><th>Modelo</th><th class="num">Quantidade</th></tr></thead><tbody>` +
+    c.saldo.map(x => `<tr><td class="c-tipo-s">${esc(x.tipo)}</td><td>${modelo(x)}</td><td class="num"><b>${fmt(x.atual)}</b></td></tr>`).join('');
+  return `<section><h3>${c.cmp ? 'Saldo por modelo <span>anterior × atual</span>' : 'Quantidade por modelo'}</h3><div class="scrollbox saldo"><table class="tbl">${corpo}</tbody></table></div></section>`;
 }
 function verDif(tipo) {
   const c = REL._c, arr = c.cmp[tipo];
   const titulo = tipo === 'faltando' ? 'Saíram desde o último inventário' : 'Entraram desde o último inventário';
-  $('difBox').innerHTML = `<section><div class="sec-head"><h3>${titulo} (${arr.length})</h3><button class="lnk no-print" style="margin:0" onclick="$('difBox').innerHTML=''">Fechar ✕</button></div><div class="scrollbox">${tabelaDif(arr)}</div></section>`;
+  $('difBox').innerHTML = `<section><div class="sec-head"><h3>${titulo} <span>${arr.length}</span></h3><button class="lnk no-print" style="margin:0" onclick="$('difBox').innerHTML=''">Fechar ✕</button></div><div class="scrollbox">${tabelaDif(arr)}</div></section>`;
   $('difBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 const POR_PAG_LOCAL = 25;
@@ -1081,7 +1209,7 @@ function renderItensLocal() {
   const cont = {}; base.forEach(i => cont[i.tipo] = (cont[i.tipo] || 0) + 1);
   if (REL.fTipo && !cont[REL.fTipo]) REL.fTipo = '';
   $('locTipos').innerHTML = [['', 'Todos', base.length], ...Object.keys(cont).map(t => [t, t, cont[t]])]
-    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" onclick="REL.fTipo='${esc(v)}';REL.pagL=0;renderItensLocal()">${esc(t)}<small>${fmt(n)}</small></button>`).join('');
+    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" onclick="REL.fTipo='${esc(v)}';REL.pagL=0;renderItensLocal()">${v ? iconeTipo(v) : ''}${esc(t)}<small>${fmt(n)}</small></button>`).join('');
   const lista = REL.fTipo ? base.filter(i => i.tipo === REL.fTipo) : base;
   if (!lista.length) { box.innerHTML = '<div class="rel-vazio" style="padding:28px"><b>Nada encontrado</b>Ajuste a busca ou os filtros.</div>'; return; }
   const totalPag = Math.ceil(lista.length / POR_PAG_LOCAL);
@@ -1101,9 +1229,9 @@ async function buscarGlobal() {
     const j = await api({ acao: 'buscar', q });
     const arr = j.itens || [];
     $('gRes').innerHTML = `<div class="doc gres">
-      <div class="top3"><h3>Resultados para “${esc(q)}” ${j.total ? `(${fmt(j.total)})` : ''}</h3><button class="x" onclick="$('gRes').innerHTML=''" aria-label="Fechar">✕</button></div>
-      ${arr.length ? `<div class="tblwrap" style="max-height:340px"><table class="tbl"><thead><tr><th>Serial</th><th>Tipo / Modelo</th><th>Localidade</th><th>Estado</th><th>Visto em</th><th>Técnico</th></tr></thead><tbody>` +
-        arr.map((i, k) => `<tr><td class="mono">${esc(i.serial)}${k === 0 ? '<span class="ultimo">último registro</span>' : ''}</td><td>${esc(i.tipo)} · ${esc([i.marca, i.modelo].filter(Boolean).join(' '))}</td><td><b>${esc(i.localidade)}</b></td><td>${badgeEstado(i.estado)}</td><td>${esc(i.recebido)}</td><td>${esc(i.tecnico)}</td></tr>`).join('') +
+      <div class="top3"><h3>Resultados para “${esc(q)}” ${j.total ? `(${fmt(j.total)})` : ''}</h3><button class="x" onclick="$('gRes').innerHTML=''" aria-label="Fechar">${svgI('x')}</button></div>
+      ${arr.length ? `<div class="tblwrap cards" style="max-height:340px"><table class="tbl"><thead><tr><th>Tipo</th><th>Modelo</th><th>Serial</th><th>Localidade</th><th>Estado</th><th>Visto em</th><th>Técnico</th></tr></thead><tbody>` +
+        arr.map((i, k) => `<tr class="has-loc">${celTipo(i.tipo)}<td class="c-mod">${esc([i.marca, i.modelo].filter(Boolean).join(' ') || i.tipo)}</td><td class="c-ser"><span class="mono">${esc(i.serial)}</span>${k === 0 ? '<span class="ultimo">último registro</span>' : ''}</td><td class="c-loc"><b>${esc(i.localidade)}</b></td><td class="c-est">${badgeEstado(i.estado)}</td><td class="c-dat">${esc(i.recebido)}</td><td class="c-tec">${esc(i.tecnico)}</td></tr>`).join('') +
         `</tbody></table></div>${j.total > arr.length ? `<div class="cmp-note">Mostrando os ${arr.length} registros mais recentes.</div>` : ''}`
         : '<div class="cmp-note">Nenhum ativo com esse serial foi encontrado em nenhuma localidade.</div>'}
     </div>`;
@@ -1177,7 +1305,10 @@ setModo(modoInicial);
 if (modoInicial === 'col' && !configOk()) abrirConfig();
 
 // Sombra na barra do detalhe quando ela "gruda" no topo
+// (a barra gruda logo abaixo do cabeçalho; --hdr guarda a altura dele, que muda com a tela e o "notch")
+const altCab = () => { const h = document.querySelector('.top').offsetHeight; document.documentElement.style.setProperty('--hdr', h + 'px'); return h; };
+altCab(); window.addEventListener('resize', altCab, { passive: true });
 window.addEventListener('scroll', () => {
   const b = document.querySelector('.det-bar'); if (!b) return;
-  b.classList.toggle('solta', b.getBoundingClientRect().top <= 0 && window.scrollY > 120);
+  b.classList.toggle('solta', b.getBoundingClientRect().top <= altCab() + 1 && window.scrollY > 120);
 }, { passive: true });
