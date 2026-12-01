@@ -3998,3 +3998,24 @@ label.sw {
 .toast.warn {
   background: var(--warn)
 }
+
+/* =====================================================================
+   12. AVISO: o aparelho não conseguiu salvar a lista (memória cheia / modo anônimo)
+   ===================================================================== */
+.aviso-ls {
+  position: sticky;
+  top: calc(var(--hdr, 65px) + 8px);
+  z-index: 4;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--err);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.45
+}
+
+.aviso-ls b {
+  display: block;
+  margin-bottom: 2px
+}

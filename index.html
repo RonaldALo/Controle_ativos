@@ -10,8 +10,11 @@
   <link rel="icon"
     href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f1115'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' transform='translate(4 4)'%3E%3Cpath d='M21 8 12 3 3 8v8l9 5 9-5z'/%3E%3Cpath d='m3 8 9 5 9-5M12 13v8'/%3E%3C/g%3E%3C/svg%3E">
   <!-- Leitor de códigos: usa o leitor nativo do Android quando existe; no iPhone usa o ZXing (WebAssembly) -->
-  <script src="https://fastly.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js" defer></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+  <!-- integrity: o navegador só roda o arquivo se ele for exatamente esta versão (protege se o CDN for alterado) -->
+  <script src="https://fastly.jsdelivr.net/npm/barcode-detector@3.2.5/dist/iife/ponyfill.js"
+    integrity="sha384-8t95xhsUmHRfwPozqKyHSZVz5xUr9iHGElQJnq82cZ1yjKd2hPXuQeKFMVhtcUJd" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+    integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous" defer></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -82,9 +85,13 @@
   </header>
 
   <main id="coletor">
+    <div class="aviso-ls" id="avisoLS" role="alert" hidden>
+      <b>Não foi possível salvar neste aparelho.</b> A memória do navegador está cheia ou em modo anônimo. Envie os
+      itens agora para não perder a leitura.
+    </div>
     <div class="hero" id="hero"></div>
     <div id="seqAtiva"></div>
-    <div class="search" id="boxBusca" hidden><svg class="ic"><use href="#i-search" /></svg><input id="busca"
+    <div class="search" id="boxBusca" hidden><svg class="ic"><use href="#i-search" /></svg><input id="busca" aria-label="Buscar serial ou modelo na lista"
         placeholder="Buscar serial ou modelo" autocomplete="off"></div>
     <div class="chips" id="filtros"></div>
     <div class="list-head">
@@ -162,7 +169,7 @@
       </div>
       <div class="obs-pop" id="obsPop" hidden onclick="event.stopPropagation()">
         <b>Observação · <span id="opSerial" class="mono"></span></b>
-        <textarea id="opTxt" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea>
+        <textarea id="opTxt" aria-label="Observação do item lido" rows="2" placeholder="Ex: tela riscada, sem fonte…"></textarea>
         <div class="row"><button class="btn sec" onclick="fecharObsPop()">Cancelar</button><button class="btn"
             onclick="salvarObsPop()">Salvar</button></div>
       </div>
@@ -174,7 +181,7 @@
       <button onclick="encerrarSeq()">Encerrar</button>
     </div>
     <div class="scan-zoom" id="zoomBox" hidden>
-      <span>1×</span><input type="range" id="zoom" oninput="aplicarZoom(this.value)"><span id="zoomMax">4×</span>
+      <span>1×</span><input type="range" id="zoom" aria-label="Zoom da câmera" oninput="aplicarZoom(this.value)"><span id="zoomMax">4×</span>
     </div>
     <div class="scan-bottom">
       <button class="btn sec" id="btnTorch" hidden onclick="alternarLanterna()"><svg class="ic"><use href="#i-flash" /></svg>Lanterna</button>
@@ -210,7 +217,6 @@
       <input type="hidden" id="marca"><input type="hidden" id="modelo">
       <div class="c-info" id="ncAviso" hidden>Modelo fora do catálogo: descreva na observação abaixo. Peça ao gestor
         para incluir no catálogo.</div>
-      <datalist id="lMarcas"></datalist><datalist id="lModelos"></datalist>
 
       <div id="boxQtd" hidden>
         <label for="fQtd">Quantidade</label>
@@ -235,7 +241,7 @@
         <label class="sw"><input type="checkbox" id="chkRepetir" onchange="toggleRepetir()"><span class="sw-ui"></span>
           <span class="sw-txt"><b>Leitura contínua</b><small>Usa este tipo, modelo e estado nos próximos itens e salva
               sozinho a cada leitura.</small></span></label>
-        <div id="boxObsFixa" hidden><input id="obsFixa"
+        <div id="boxObsFixa" hidden><input id="obsFixa" aria-label="Observação para a sequência"
             placeholder="Observação para a sequência (opcional) — ex: Sala 2, prateleira B"></div>
       </div>
 

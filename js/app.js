@@ -4,8 +4,16 @@ const CAMPOS = ['serial', 'patrimonio', 'marca', 'modelo', 'obs'];
 const $ = id => document.getElementById(id);
 const LS = {
   get: (k, d) => { try { const v = localStorage.getItem('inv_' + k); return v === null ? d : JSON.parse(v) } catch (e) { return d } },
-  set: (k, v) => { try { localStorage.setItem('inv_' + k, JSON.stringify(v)) } catch (e) { } }
+  // Devolve false se não conseguiu salvar (memória cheia, modo anônimo…) e avisa na tela
+  set: (k, v) => {
+    try { localStorage.setItem('inv_' + k, JSON.stringify(v)); if (k === 'itens') avisoArmazenamento(false); return true; }
+    catch (e) { avisoArmazenamento(true); return false; }
+  }
 };
+// Faixa vermelha fixa enquanto o aparelho não conseguir guardar a lista
+function avisoArmazenamento(falhou) {
+  const a = document.getElementById('avisoLS'); if (a) a.hidden = !falhou;
+}
 
 let itens = LS.get('itens', []);
 let cfg = LS.get('cfg', { tecnico: '', localidade: '', api: '' });
@@ -58,9 +66,11 @@ function toast(msg, tipo = 'ok') {
   const t = $('toast'); t.textContent = msg; t.className = 'toast show ' + tipo;
   clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', 2600);
 }
+let somCtx = null;   // um único "aparelho de som", reaproveitado (o iPhone limita quantos podem ficar abertos)
 function beep() {
   try {
-    const a = new (window.AudioContext || window.webkitAudioContext)();
+    const a = somCtx = somCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (a.state === 'suspended') a.resume();
     const o = a.createOscillator(), g = a.createGain();
     o.frequency.value = 1500; g.gain.value = .12; o.connect(g); g.connect(a.destination);
     o.start(); o.stop(a.currentTime + .09);
@@ -68,6 +78,14 @@ function beep() {
   if (navigator.vibrate) navigator.vibrate(70);
 }
 function persistir() { LS.set('itens', itens); render(); }
+// Duas abas abertas: quando a outra aba salva, esta recarrega a lista em vez de sobrescrever
+window.addEventListener('storage', e => {
+  if (e.key === 'inv_itens') itens = LS.get('itens', []);
+  else if (e.key === 'inv_hist') hist = LS.get('hist', []);
+  else if (e.key === 'inv_cfg') cfg = { ...LS.get('cfg', cfg), api: API_PADRAO };
+  else return;
+  if (!document.body.classList.contains('modo-rel')) render();
+});
 
 /* ========= TELA INICIAL ========= */
 function contarDuplicados() {
@@ -85,7 +103,10 @@ function resumoEnvios() {
   return `Hoje: ${nItens(tot)} em ${doDia.length} envio${doDia.length > 1 ? 's' : ''} · último às ${esc(doDia[0].quando.slice(11, 16))}`;
 }
 const descModelo = o => [o.marca, o.modelo].filter(Boolean).join(' ') || 'sem modelo';
+// Os 4 estados padrão têm cor própria; estados novos criados no config.js recebem cores extras
 const classeEstado = e => ({ 'Em uso': 'ok', 'Estoque': 'est', 'Defeito': 'def', 'Descarte': 'desc' }[e] || '');
+const CORES_EXTRA = ['#7c3aed', '#0891b2', '#ca8a04', '#db2777', '#65a30d'];
+const corEstado = (e, k) => ({ 'Em uso': 'var(--e-uso)', 'Estoque': 'var(--e-est)', 'Defeito': 'var(--e-def)', 'Descarte': 'var(--e-desc)' }[e] || CORES_EXTRA[k % CORES_EXTRA.length]);
 
 // Filtro da lista: '' (todos), um estado (ex: 'Defeito') ou '__dup' (seriais repetidos)
 let filtro = '';
@@ -132,7 +153,7 @@ function render() {
   $('boxBusca').hidden = itens.length < 6;
   const porEstado = {}; itens.forEach(i => porEstado[i.estado] = (porEstado[i.estado] || 0) + 1);
   if (filtro && !(filtro === '__dup' ? nDupItens : porEstado[filtro])) filtro = '';
-  const chip = (v, txt, n, cls = '') => `<button class="${cls}${filtro === v ? ' on' : ''}" aria-pressed="${filtro === v}" onclick="setFiltro('${esc(v)}')">${esc(txt)} <em>${n}</em></button>`;
+  const chip = (v, txt, n, cls = '') => `<button class="${cls}${filtro === v ? ' on' : ''}" aria-pressed="${filtro === v}" data-f="${esc(v)}" onclick="setFiltro(this.dataset.f)">${esc(txt)} <em>${n}</em></button>`;
   $('filtros').innerHTML = itens.length >= 3
     ? chip('', 'Todos', itens.length) + [...ESTADOS.filter(e => porEstado[e]), ...Object.keys(porEstado).filter(e => !ESTADOS.includes(e))].map(e => chip(e, e, porEstado[e])).join('') + (nDupItens ? chip('__dup', 'Repetidos', nDupItens, 'w') : '')
     : '';
@@ -146,7 +167,7 @@ function render() {
 
   $('lista').classList.toggle('list', vis.length > 0);
   $('lista').innerHTML = vis.length ? vis.map(i => `
-    <div class="item${ehDup(i) ? ' dup' : ''}" role="button" tabindex="0" onclick="editar('${i.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();editar('${i.id}')}">
+    <div class="item${ehDup(i) ? ' dup' : ''}" role="button" tabindex="0" data-id="${esc(i.id)}" onclick="editar(this.dataset.id)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();editar(this.dataset.id)}">
       <div class="ico">${iconeTipo(i.tipo)}</div>
       <div class="info">
         <b>${esc(descModelo(i) === 'sem modelo' ? i.tipo : descModelo(i))}</b>
@@ -162,10 +183,10 @@ function render() {
 
 /* ========= FORMULÁRIO ========= */
 function renderTipos() {
-  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" aria-pressed="${t === tipoSel}" onclick="selecionarTipo('${t}')">${iconeTipo(t)}${esc(t)}</button>`).join('');
-  $('estados').innerHTML = ESTADOS.map(e => `<button class="${e === estadoSel ? 'on' : ''}" aria-pressed="${e === estadoSel}" onclick="estadoSel='${e}';renderTipos()">${e}</button>`).join('');
+  $('types').innerHTML = TIPOS.map(([t, i]) => `<button class="tchip ${t === tipoSel ? 'on' : ''}" aria-pressed="${t === tipoSel}" data-t="${esc(t)}" onclick="selecionarTipo(this.dataset.t)">${iconeTipo(t)}${esc(t)}</button>`).join('');
+  $('estados').innerHTML = ESTADOS.map(e => `<button class="${e === estadoSel ? 'on' : ''}" aria-pressed="${e === estadoSel}" data-e="${esc(e)}" onclick="estadoSel=this.dataset.e;renderTipos()">${esc(e)}</button>`).join('');
   $('boxCond').hidden = !TC.includes(tipoSel);
-  $('conds').innerHTML = CONDICOES.map(c => `<button class="${c === condSel ? 'on' : ''}" aria-pressed="${c === condSel}" onclick="condSel='${c}';renderTipos()">${c}</button>`).join('');
+  $('conds').innerHTML = CONDICOES.map(c => `<button class="${c === condSel ? 'on' : ''}" aria-pressed="${c === condSel}" data-c="${esc(c)}" onclick="condSel=this.dataset.c;renderTipos()">${esc(c)}</button>`).join('');
   renderModelos();
 }
 // Modelo sem serial → esconde o serial e mostra a quantidade
@@ -216,12 +237,6 @@ function avisoNaoCad() {
   if (nc) { $('btnObs').hidden = true; $('boxObs').hidden = false; $('lblObs').textContent = 'Descreva o modelo (obrigatório)'; $('obs').placeholder = 'Ex: monitor Philips 22", preto'; }
   else { $('lblObs').textContent = 'Observação'; $('obs').placeholder = 'Ex: tela riscada, sem fonte…'; }
 }
-function atualizarSugestoes() {
-  const marcas = [...new Set([...itens.map(i => i.marca).filter(Boolean), ...MARCAS])];
-  const modelos = [...new Set(itens.map(i => i.modelo).filter(Boolean))];
-  $('lMarcas').innerHTML = marcas.map(m => `<option value="${esc(m)}">`).join('');
-  $('lModelos').innerHTML = modelos.map(m => `<option value="${esc(m)}">`).join('');
-}
 function mostrarObs() { $('btnObs').hidden = true; $('boxObs').hidden = false; $('obs').focus(); }
 function toggleRepetir(inicial) {
   const on = $('chkRepetir').checked;
@@ -261,7 +276,7 @@ function abrirForm(dados = {}) {
     b2.textContent = 'Excluir'; b2.className = 'btn danger'; b2.onclick = () => excluir(editId);
     b3.textContent = 'Cancelar'; b3.className = 'btn sec'; b3.onclick = fecharForm; b3.hidden = false;
   }
-  atualizarSugestoes(); renderTipos(); abrir('ovForm');
+  renderTipos(); abrir('ovForm');
   requestAnimationFrame(() => { const on = $('types').querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); });
   $('ovForm').querySelector('.sheet').scrollTop = 0;
   if (!dados.serial && novo) setTimeout(() => $('serial').focus(), 250);
@@ -299,7 +314,11 @@ function salvar(proximo) {
     SEQ = { tipo: d.tipo, marca: d.marca, modelo: d.modelo, estado: d.estado, condicao: d.condicao, obsFixa, n: 1 }; LS.set('seq', SEQ);
   }
   if (novo) itens.unshift({ id: novoId(), lidoEm: agoraBR(), ...d });
-  else Object.assign(itens.find(i => i.id === editId), d);
+  else {
+    const alvo = itens.find(i => i.id === editId);
+    if (!alvo) { fecharForm(); render(); toast('Este item não está mais na lista (enviado ou apagado em outra aba).', 'warn'); return; }
+    Object.assign(alvo, d);
+  }
   LS.set('ultimoTipo', tipoSel);
   ultimoSalvo = { serial: d.serial, t: Date.now() };
   persistir(); fecharForm();
@@ -363,11 +382,24 @@ async function abrirScanner() {
   abrir('ovScan');
   try { await obterDetector(); }
   catch (e) { fecharScanner(); toast('Leitor não carregou. Verifique a internet.', 'err'); return; }
+  if (!scannerAberto()) return;                       // fechou enquanto o leitor carregava
   try { await ligarCamera(LS.get('camId', null)); }
   catch (e) { fecharScanner(); toast('Não foi possível abrir a câmera. Permita o acesso nas configurações.', 'err'); return; }
+  if (!scannerAberto()) { pararCamera(); return; }    // fechou enquanto a câmera ligava: não deixa ligada
   SC.ativo = true; limparCandidato();
   loopLeitura();
 }
+const scannerAberto = () => $('ovScan').classList.contains('show');
+// Celular em segundo plano (outro app, tela bloqueada): desliga a câmera; ao voltar, liga de novo
+document.addEventListener('visibilitychange', async () => {
+  if (!scannerAberto()) return;
+  if (document.hidden) { SC.ativo = false; pararCamera(); return; }
+  try {
+    await ligarCamera(LS.get('camId', null));
+    if (!scannerAberto()) { pararCamera(); return; }
+    SC.ativo = true; limparCandidato(); loopLeitura();
+  } catch (e) { fecharScanner(); toast('Não foi possível reabrir a câmera.', 'err'); }
+});
 
 async function ligarCamera(deviceId) {
   pararCamera();
@@ -418,15 +450,15 @@ function recortar() {
   let sx, sy, sw, sh, bx, by, bw, bh;
   {
     const cam = $('cam').getBoundingClientRect(), box = $('scanBox').getBoundingClientRect();
-    const esc = Math.max(cam.width / vw, cam.height / vh);            // object-fit: cover
-    const ox = (cam.width - vw * esc) / 2, oy = (cam.height - vh * esc) / 2;
+    const escala = Math.max(cam.width / vw, cam.height / vh);         // object-fit: cover
+    const ox = (cam.width - vw * escala) / 2, oy = (cam.height - vh * escala) / 2;
     const mx = box.width * 0.08, my = box.height * 0.35;                   // folga ao redor da moldura
-    sx = Math.max(0, (box.left - cam.left - mx - ox) / esc);
-    sy = Math.max(0, (box.top - cam.top - my - oy) / esc);
-    sw = Math.min(vw - sx, (box.width + 2 * mx) / esc);
-    sh = Math.min(vh - sy, (box.height + 2 * my) / esc);
-    bx = (box.left - cam.left - ox) / esc; by = (box.top - cam.top - oy) / esc;   // moldura em pixels do vídeo
-    bw = box.width / esc; bh = box.height / esc;
+    sx = Math.max(0, (box.left - cam.left - mx - ox) / escala);
+    sy = Math.max(0, (box.top - cam.top - my - oy) / escala);
+    sw = Math.min(vw - sx, (box.width + 2 * mx) / escala);
+    sh = Math.min(vh - sy, (box.height + 2 * my) / escala);
+    bx = (box.left - cam.left - ox) / escala; by = (box.top - cam.top - oy) / escala;   // moldura em pixels do vídeo
+    bw = box.width / escala; bh = box.height / escala;
   }
   const k = Math.min(1, 1600 / sw);                                     // limita tamanho para ficar rápido
   const c = SC.canvas; c.width = Math.round(sw * k); c.height = Math.round(sh * k);
@@ -568,8 +600,10 @@ function salvarObsPop() {
 function desfazerUltimo() {
   const antes = itens.length;
   itens = itens.filter(x => x.id !== SC.ultimoId);
-  if (itens.length < antes && SEQ) { SEQ.n = Math.max(0, (SEQ.n || 1) - 1); LS.set('seq', SEQ); }
-  LS.set('itens', itens); clearTimeout(SC._salvo); $('seqSalvo').hidden = true; atualizarSeqBar();
+  clearTimeout(SC._salvo); $('seqSalvo').hidden = true;
+  if (itens.length === antes) return;                 // nada para desfazer (ex: segundo toque)
+  if (SEQ) { SEQ.n = Math.max(0, (SEQ.n || 1) - 1); LS.set('seq', SEQ); }
+  LS.set('itens', itens); atualizarSeqBar();
   toast('Leitura desfeita', 'warn');
 }
 function trocarModeloSeq() {
@@ -595,7 +629,11 @@ window.addEventListener('load', () => {
    O técnico só escolhe o que tem na mão. O config.js decide:
    modelo em MODELOS_QUANTIDADE → contagem; senão → número de série (digitar ou escanear). */
 let AD = { tipo: '', nome: '', cond: '', estado: ESTADO_INI, agora: [] };
-const tiposComModelo = () => TIPOS.filter(([t]) => (CATALOGO[t] || []).length);
+// Passo 1: tipo com modelos no catálogo → passo 2; tipo sem catálogo (ex: "Outro") → formulário completo
+function addTipo(t) {
+  AD.tipo = t;
+  if ((CATALOGO[t] || []).length) addPasso('modelo'); else addOutroModelo();
+}
 function resumoModelo(tipo, nome) {
   const arr = itens.filter(i => i.tipo === tipo && nomeCat(i) === nome);
   if (!arr.length) return '';
@@ -613,9 +651,9 @@ function addPasso(p) {
   $('ovAdd').querySelector('.sheet').classList.remove('fixa');   // altura fixa só no passo 2 com busca
   $('aPTipo').hidden = p !== 'tipo'; $('aPModelo').hidden = p !== 'modelo'; $('aPItem').hidden = p !== 'item';
   if (p === 'tipo') {
-    $('aTipos').innerHTML = tiposComModelo().map(([t, i]) => {
+    $('aTipos').innerHTML = TIPOS.map(([t]) => {
       const n = totalItens(itens.filter(x => x.tipo === t));
-      return `<button class="tbtn${n ? ' has' : ''}" onclick="AD.tipo='${t}';addPasso('modelo')">${n ? `<em title="${n} na lista">${n}</em>` : ''}${iconeTipo(t, 'ic lg')}<b>${esc(t)}</b></button>`;
+      return `<button class="tbtn${n ? ' has' : ''}" data-t="${esc(t)}" onclick="addTipo(this.dataset.t)">${n ? `<em title="${n} na lista">${n}</em>` : ''}${iconeTipo(t, 'ic lg')}<b>${esc(t)}</b></button>`;
     }).join('');
   }
   if (p === 'modelo') {
@@ -639,7 +677,10 @@ function separarModelo(nome) {
   const p = nome.split(' '), marca = p.shift();
   const gen = nome.match(/^(.*?)\s+(Gen\s?\d+)$/i);
   if (gen) return { marca, base: gen[1].split(' ').slice(1).join(' '), ver: gen[2] };
-  return { marca, base: p.slice(0, -1).join(' '), ver: p[p.length - 1] || '' };
+  const ult = p[p.length - 1] || '';
+  // versão precisa ter número ("G9", "13", "T490"); "sem fio", "Pro"… não viram versão
+  if (!/\d/.test(ult)) return { marca, base: '', ver: '' };
+  return { marca, base: p.slice(0, -1).join(' '), ver: ult };
 }
 function agruparModelos(lista) {   // lista: [{ nome, k }] → [{ marca, itens, fams: [{ base, vers }], solos }]
   const marcas = [];
@@ -720,8 +761,8 @@ function renderAddItem() {
   $('aBtnFim').className = cont ? 'btn big full' : 'btn big full sec';   // com serial, a ação principal é "Escanear"
   $('aModo').textContent = AD.tipo + (cont ? ' · sem número de série (contagem)' : ' · com número de série');
   $('aBoxCond').hidden = !TC.includes(AD.tipo);
-  $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c === AD.cond ? 'on' : ''}" aria-pressed="${c === AD.cond}" onclick="AD.cond='${c}';renderAddItem()">${c}</button>`).join('');
-  $('aEstados').innerHTML = ESTADOS.map(e => `<button class="${e === AD.estado ? 'on' : ''}" aria-pressed="${e === AD.estado}" onclick="AD.estado='${e}';renderAddItem()">${e}</button>`).join('');
+  $('aCond').innerHTML = CONDICOES.map(c => `<button class="${c === AD.cond ? 'on' : ''}" aria-pressed="${c === AD.cond}" data-c="${esc(c)}" onclick="AD.cond=this.dataset.c;renderAddItem()">${esc(c)}</button>`).join('');
+  $('aEstados').innerHTML = ESTADOS.map(e => `<button class="${e === AD.estado ? 'on' : ''}" aria-pressed="${e === AD.estado}" data-e="${esc(e)}" onclick="AD.estado=this.dataset.e;renderAddItem()">${esc(e)}</button>`).join('');
   $('aSerialBox').hidden = cont; $('aQtdBox').hidden = !cont;
   if (cont) {
     const ja = resumoModelo(AD.tipo, AD.nome);
@@ -731,7 +772,7 @@ function renderAddItem() {
     AD.agora = AD.agora.filter(id => itens.some(i => i.id === id));
     const lista = AD.agora.map(id => itens.find(i => i.id === id));
     $('aLista').innerHTML = lista.length ? `<div class="al-tit">Adicionados agora <b>${lista.length}</b></div>` +
-      lista.map(i => `<div class="al-item"><span class="mono">${esc(i.serial)}</span><button onclick="addDesfazer('${i.id}')" aria-label="Remover">✕</button></div>`).join('') : '';
+      lista.map(i => `<div class="al-item"><span class="mono">${esc(i.serial)}</span><button data-id="${esc(i.id)}" onclick="addDesfazer(this.dataset.id)" aria-label="Remover ${esc(i.serial)}">✕</button></div>`).join('') : '';
     $('aBtnFim').textContent = lista.length ? `Concluir · ${lista.length} adicionado${lista.length > 1 ? 's' : ''}` : 'Concluir';
   }
 }
@@ -812,14 +853,6 @@ function salvarConfig() {
   cfg = { tecnico: t, localidade: l, api: API_PADRAO }; LS.set('cfg', cfg);
   fechar('ovConfig'); render(); toast('Configuração salva');
 }
-async function testarConexao() {
-  const a = API_PADRAO;
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(a)) { toast('URL do Apps Script não configurada no código', 'warn'); return; }
-  try {
-    const r = await fetch(a); const j = await r.json();
-    j.ok ? toast(`Conectado à planilha "${j.planilha}" ✔`) : toast('Resposta inesperada', 'err');
-  } catch (e) { toast('Não conectou. Confira a implantação (acesso: Qualquer pessoa).', 'err'); }
-}
 
 /* ========= ENVIO ========= */
 function confirmarEnvio() {
@@ -831,21 +864,37 @@ function confirmarEnvio() {
   $('envioTipos').innerHTML = Object.entries(cont).map(([t, n]) => `<div><span class="ht">${iconeTipo(t)}${esc(t)}</span><b>${n}</b></div>`).join('');
   abrir('ovEnvio');
 }
+const TEMPO_ENVIO = 30000;   // ms: desiste do envio se a planilha não responder
 async function enviar() {
   const btn = $('btnConfirmar'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Enviando…';
-  const lote = (cfg.localidade.normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'INV') + '-' + Date.now().toString(36).toUpperCase();
-  const corpo = { lote, tecnico: cfg.tecnico, localidade: cfg.localidade, itens: itens.map(({ id, ...r }) => r) };
+  // Só os itens que estão na lista agora: o que for lido durante o envio continua na lista
+  const lista = itens.slice(), ids = new Set(lista.map(i => i.id));
+  // Mesmo conteúdo = mesmo lote: se a resposta se perdeu e o técnico reenvia, a planilha recebe o lote repetido
+  // (e pode ignorá-lo) em vez de um lote novo com os mesmos itens
+  const chave = [cfg.localidade, ...[...ids].sort()].join('|');
+  let pend = LS.get('envioPendente', null);
+  if (!pend || pend.chave !== chave) {
+    pend = { chave, lote: (cfg.localidade.normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'INV') + '-' + Date.now().toString(36).toUpperCase() };
+    LS.set('envioPendente', pend);
+  }
+  const lote = pend.lote;
+  const corpo = { lote, tecnico: cfg.tecnico, localidade: cfg.localidade, itens: lista.map(({ id, ...r }) => r) };
+  const ctl = new AbortController(), limite = setTimeout(() => ctl.abort(), TEMPO_ENVIO);
   try {
-    const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) });
+    const r = await fetch(cfg.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), signal: ctl.signal });
     const j = await r.json();
     if (!j.ok) throw new Error(j.erro);
-    const unid = totalItens(itens);
+    const unid = totalItens(lista);
     hist.unshift({ lote, qtd: j.qtd, un: unid, quando: agoraBR(), local: cfg.localidade }); LS.set('hist', hist.slice(0, 50));
-    itens = []; persistir(); fechar('ovEnvio');
+    itens = itens.filter(i => !ids.has(i.id)); LS.set('envioPendente', null);
+    persistir(); fechar('ovEnvio');
     toast(`✔ ${nItens(unid)} enviados para a aba ${j.aba || cfg.localidade}`);
   } catch (e) {
-    toast('Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
+    toast(e.name === 'AbortError'
+      ? 'A planilha não respondeu a tempo. Seus itens continuam salvos — confira a internet e tente de novo.'
+      : 'Falha no envio. Seus itens continuam salvos — tente de novo.', 'err');
   } finally {
+    clearTimeout(limite);
     btn.disabled = false; btn.innerHTML = svgI('up') + ' Confirmar envio';
   }
 }
@@ -857,11 +906,13 @@ function abrirHist() {
     : '<p class="hint" style="padding:16px 0">Nenhum envio ainda.</p>';
   abrir('ovHist');
 }
+// Célula do CSV: texto que começa com = + - @ viraria fórmula no Excel → prefixa com ' para ficar como texto
+const celulaCSV = v => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 function exportarCSV() {
   if (!itens.length) { toast('Lista vazia', 'warn'); return; }
   const cols = ['tipo', 'patrimonio', 'serial', 'marca', 'modelo', 'condicao', 'qtd', 'estado', 'obs', 'lidoEm'];
   const linhas = [['Técnico', 'Localidade', ...cols].join(';'),
-  ...itens.map(i => [cfg.tecnico, cfg.localidade, ...cols.map(c => i[c] || '')].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'))];
+  ...itens.map(i => [cfg.tecnico, cfg.localidade, ...cols.map(c => i[c] || '')].map(celulaCSV).join(';'))];
   const blob = new Blob(['﻿' + linhas.join('\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `inventario_${(cfg.localidade || 'local').replace(/\s+/g, '_')}_${Date.now()}.csv`; a.click();
@@ -941,16 +992,18 @@ async function carregar(login) {
   if (!$('fMes').value) $('fMes').value = mesAtual();
   const btnE = $('btnEntrar'); btnE.disabled = true; btnE.innerHTML = '<span class="spin"></span> Verificando…';
   if (!login) carregando();
+  const pedido = REL.pedido = (REL.pedido || 0) + 1;   // trocou de mês rápido: só a resposta do último pedido vale
   try {
     const { de, ate } = limitesMes($('fMes').value);
     const j = await api({ acao: 'relatorio', de, ate, localidade: '' });
+    if (pedido !== REL.pedido) return;
     mostrarRelApp(); relBuscou = true;
     REL.itens = j.itens || [];
     const tecs = [...new Set(REL.itens.map(i => i.tecnico).filter(Boolean))].sort();
     if (REL.tec && !tecs.includes(REL.tec)) REL.tec = '';
     $('fTec').innerHTML = '<option value="">Todos os técnicos</option>' + tecs.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
     $('fTec').value = REL.tec;
-    if (REL.view === 'local' && REL.local) abrirLocal(REL.local); else renderGeral();
+    if (REL.view === 'local' && REL.local) abrirLocal(REL.local, true); else renderGeral();   // true: não empilha no histórico (Voltar)
   } catch (e) {
     if (login) sairRel();
     if (!e.tratado) toast('Não foi possível carregar o relatório', 'err');
@@ -997,11 +1050,13 @@ function renderGeral() {
   const est = { uso: soma('uso'), estoque: soma('estoque'), defeito: soma('defeito'), descarte: soma('descarte') };
   const modelos = new Set(itens.map(i => i.tipo + '|' + i.marca + ' ' + i.modelo)).size;
   const pct = linhas.length ? Math.round(feitas / linhas.length * 100) : 0;
+  // Todos os estados (na ordem do config.js, depois os que vierem da planilha): a soma das partes = total
+  const porEst = {}; itens.forEach(i => { const e = i.estado || 'Sem estado'; porEst[e] = (porEst[e] || 0) + qtdDe(i); });
+  const ordemEst = [...ESTADOS.filter(e => porEst[e]), ...Object.keys(porEst).filter(e => !ESTADOS.includes(e))];
   const barraEstado = total ? `<div class="estbar">
       <div class="estbar-top">Ativos por estado <span>${fmt(total)} no total</span></div>
-      <div class="ebar">${[['uso', 'var(--e-uso)'], ['estoque', 'var(--e-est)'], ['defeito', 'var(--e-def)'], ['descarte', 'var(--e-desc)']]
-      .filter(([k]) => est[k]).map(([k, c]) => `<i style="flex:${est[k]};background:${c}"></i>`).join('')}</div>
-      <div class="eleg"><span style="--c:var(--e-uso)">Em uso <b>${fmt(est.uso)}</b></span><span style="--c:var(--e-est)">Estoque <b>${fmt(est.estoque)}</b></span><span style="--c:var(--e-def)">Defeito <b>${fmt(est.defeito)}</b></span><span style="--c:var(--e-desc)">Descarte <b>${fmt(est.descarte)}</b></span></div>
+      <div class="ebar">${ordemEst.map((e, k) => `<i style="flex:${porEst[e]};background:${corEstado(e, k)}"></i>`).join('')}</div>
+      <div class="eleg">${ordemEst.map((e, k) => `<span style="--c:${corEstado(e, k)}">${esc(e)} <b>${fmt(porEst[e])}</b></span>`).join('')}</div>
     </div>` : '';
   $('relView').innerHTML = `<article class="doc">
     <div class="ov-head">
@@ -1154,7 +1209,7 @@ function renderLocal() {
         <div class="ok"><b>${svgI('check', 'ic sm')}${fmt(c.cmp.mantidos)}</b><span>permaneceram</span></div>
         <div class="novo"><b>${svgI('in', 'ic sm')}${fmt(c.cmp.novos.length)}</b><span>entraram</span></div>
         <div class="falta"><b>${svgI('out', 'ic sm')}${fmt(c.cmp.faltando.length)}</b><span>saíram</span></div></div>
-      <div class="cmp-note">Comparado com o inventário de <b>${esc(periodoTxt(c.cmp.de, c.cmp.ate))}</b> (${fmt(c.cmp.totalAnt)} ativos).</div>
+      <div class="cmp-note">Comparado com o inventário de <b>${esc(periodoTxt(c.cmp.de, c.cmp.ate))}</b> (${fmt(c.cmp.totalAnt)} ativos com número de série). Itens contados por quantidade aparecem no saldo por modelo.</div>
       ${c.cmp.faltando.length ? `<button class="lnk no-print" onclick="verDif('faltando')">Ver o que saiu (${c.cmp.faltando.length}) ›</button>` : ''}
       ${c.cmp.novos.length ? `<button class="lnk no-print" onclick="verDif('novos')">Ver o que entrou (${c.cmp.novos.length}) ›</button>` : ''}`;
   } else {
@@ -1180,7 +1235,7 @@ function renderLocal() {
       <div class="sec-head"><h3>Ativos inventariados</h3>
         <div class="tools">
           <select id="locEstado" aria-label="Estado" onchange="REL.fEstado=this.value;REL.pagL=0;renderItensLocal()">
-            <option value="">Todos os estados</option>${ESTADOS.map(e => `<option ${REL.fEstado === e ? 'selected' : ''}>${e}</option>`).join('')}
+            <option value="">Todos os estados</option>${ESTADOS.map(e => `<option value="${esc(e)}" ${REL.fEstado === e ? 'selected' : ''}>${esc(e)}</option>`).join('')}
           </select>
           <input id="locBusca" aria-label="Buscar" placeholder="Buscar serial, modelo, técnico…" value="${esc(REL.buscaLocal)}" oninput="REL.buscaLocal=this.value;REL.pagL=0;renderItensLocal()">
         </div>
@@ -1220,7 +1275,7 @@ function renderItensLocal() {
   const cont = {}; base.forEach(i => cont[i.tipo] = (cont[i.tipo] || 0) + 1);
   if (REL.fTipo && !cont[REL.fTipo]) REL.fTipo = '';
   $('locTipos').innerHTML = [['', 'Todos', base.length], ...Object.keys(cont).map(t => [t, t, cont[t]])]
-    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" aria-pressed="${REL.fTipo === v}" onclick="REL.fTipo='${esc(v)}';REL.pagL=0;renderItensLocal()">${v ? iconeTipo(v) : ''}${esc(t)}<small>${fmt(n)}</small></button>`).join('');
+    .map(([v, t, n]) => `<button class="chip ${REL.fTipo === v ? 'on' : ''}" aria-pressed="${REL.fTipo === v}" data-t="${esc(v)}" onclick="REL.fTipo=this.dataset.t;REL.pagL=0;renderItensLocal()">${v ? iconeTipo(v) : ''}${esc(t)}<small>${fmt(n)}</small></button>`).join('');
   const lista = REL.fTipo ? base.filter(i => i.tipo === REL.fTipo) : base;
   if (!lista.length) { box.innerHTML = '<div class="rel-vazio" style="padding:28px"><b>Nada encontrado</b>Ajuste a busca ou os filtros.</div>'; return; }
   const totalPag = Math.ceil(lista.length / POR_PAG_LOCAL);
@@ -1278,18 +1333,19 @@ function excelGeral() {
     const li = itensT.filter(i => i.localidade === l);
     return [l, ...tipos.map(t => conta(li, t)), r.n, r.defeito + r.descarte, r.dups.size, r.ultimo ? r.ultimo.recebido : ''];
   }),
-  ['TOTAL', ...tipos.map(t => conta(itensT, t)), itensT.length, linhas.reduce((s, x) => s + x.r.defeito + x.r.descarte, 0), linhas.reduce((s, x) => s + x.r.dups.size, 0), '']];
+  ['TOTAL', ...tipos.map(t => conta(itensT, t)), totalItens(itensT), linhas.reduce((s, x) => s + x.r.defeito + x.r.descarte, 0), linhas.reduce((s, x) => s + x.r.dups.size, 0), '']];
   XLSX.utils.book_append_sheet(wb, larg(XLSX.utils.aoa_to_sheet(resumo), [22, ...tipos.map(() => 11), 9, 15, 11, 17]), 'Resumo');
   const todos = porTec(REL.itens);
-  const dups = new Set(); linhas.forEach(x => x.r.dups.forEach(k => dups.add(k)));
-  XLSX.utils.book_append_sheet(wb, larg(XLSX.utils.json_to_sheet(todos.map(i => linhaItem(i, dups))), [16, 12, 12, 22, 22, 10, 11, 11, 18, 17, 28, 10]), 'Ativos');
+  // "Duplicado" vale dentro da própria localidade (o mesmo serial em outra localidade não é repetição ali)
+  const dupsDe = new Map(linhas.map(x => [x.l, x.r.dups]));
+  XLSX.utils.book_append_sheet(wb, larg(XLSX.utils.json_to_sheet(todos.map(i => linhaItem(i, dupsDe.get(i.localidade)))), [16, 12, 12, 22, 22, 10, 11, 11, 18, 17, 28, 10]), 'Ativos');
   XLSX.writeFile(wb, `inventario_geral_${$('fMes').value}${REL.tec ? '_' + REL.tec.replace(/\s+/g, '_') : ''}.xlsx`);
 }
 function excelLocal() {
   if (semXLSX()) return;
   const c = REL._c, r = c.r, l = REL.local, wb = XLSX.utils.book_new();
   const resumo = [['Relatório de Inventário — ' + l], ['Mês', nomeMes($('fMes').value)], ['Gerado em', agoraBR().slice(0, 16)], ...(REL.tec ? [['Técnico', REL.tec]] : []), [],
-  ['Indicador', 'Quantidade'], ['Ativos inventariados', r.n], ['Modelos diferentes', c.saldo.length], ['Em estoque', r.estoque], ['Defeito', r.defeito], ['Descarte', r.descarte], ['Seriais duplicados', r.dups.size], [],
+  ['Indicador', 'Quantidade'], ['Ativos inventariados', r.n], ['Modelos diferentes', c.saldo.length], ['Em uso', r.uso], ['Em estoque', r.estoque], ['Defeito', r.defeito], ['Descarte', r.descarte], ['Seriais duplicados', r.dups.size], [],
   ['Tipo', 'Quantidade'], ...c.porTipo.map(x => [x.t, x.n]), [], ['Técnico', 'Ativos'], ...c.tecCont.map(x => [x.t, x.n])];
   if (c.cmp) resumo.push([], ['Comparado com o inventário de', periodoTxt(c.cmp.de, c.cmp.ate)], ['Ativos no inventário anterior', c.cmp.totalAnt],
     ['Permaneceram', c.cmp.mantidos], ['Entraram', c.cmp.novos.length], ['Saíram', c.cmp.faltando.length]);
@@ -1312,8 +1368,7 @@ render();
 let modoInicial = 'col';
 try { modoInicial = sessionStorage.getItem('inv_modo') || (matchMedia('(pointer:fine)').matches && innerWidth >= 900 ? 'rel' : 'col'); } catch (e) { }
 if (qs.get('modo') === 'rel' || qs.get('modo') === 'col') modoInicial = qs.get('modo');
-setModo(modoInicial);
-if (modoInicial === 'col' && !configOk()) abrirConfig();
+setModo(modoInicial);   // no coletor, setModo já abre a configuração se faltar técnico/localidade
 
 // Sombra na barra do detalhe quando ela "gruda" no topo
 // (a barra gruda logo abaixo do cabeçalho; --hdr guarda a altura dele, que muda com a tela e o "notch")

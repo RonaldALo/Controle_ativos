@@ -10,8 +10,10 @@ const API_PADRAO = 'https://script.google.com/macros/s/AKfycbxto7lwSg8FS-ibP8VW0
 /* Localidades: cada uma vira uma aba na planilha. Para incluir uma cidade, é só adicionar aqui. */
 const LOCALIDADES = ['CTG', 'CEC', 'GVO', 'DFM'];
 
-/* Catálogo de modelos por tipo — sempre "Marca Modelo" (a 1ª palavra vira a marca).
-   O técnico escolhe na lista; "Outro (digitar)" abre campos para digitar à mão. */
+/* Catálogo de modelos por tipo — sempre "Marca Modelo".
+   ATENÇÃO: a 1ª palavra vira a marca. Marca com duas palavras deve ir junta, sem espaço (ex: 'WesternDigital Blue 1TB').
+   O técnico escolhe na lista; se o modelo não estiver aqui, ele usa "Outro modelo" e descreve na observação.
+   Tipo com lista vazia (ex: Outro: []) abre direto o formulário para descrever o item. */
 const CATALOGO = {
   Desktop: ['Dell OptiPlex 3080', 'Dell OptiPlex 7090', 'Lenovo ThinkCentre M70q', 'HP ProDesk 400'],
   // Versões do mesmo modelo (só muda o fim do nome) aparecem juntas num card: "ThinkPad E14" → Gen 1, Gen 2…
@@ -42,7 +44,9 @@ const TIPOS = [
   ['Teclado', '⌨️'], ['Mouse', '🖱️'], ['Impressora', '🖨️'], ['Cabo', '🔌'], ['Outro', '📦']
 ];
 
-/* Estados possíveis do ativo */
+/* Estados possíveis do ativo.
+   'Em uso', 'Estoque', 'Defeito' e 'Descarte' têm cor própria e entram nas somas "defeito / descarte" dos relatórios.
+   Pode criar outros (ganham uma cor extra e aparecem na barra "Ativos por estado"), mas evite renomear esses quatro. */
 const ESTADOS = ['Estoque', 'Defeito', 'Descarte', 'Em uso'];
 
 /* Estado que já vem marcado no formulário do técnico */
@@ -50,9 +54,6 @@ const ESTADO_PADRAO = 'Estoque';
 
 /* Mostrar o campo Patrimônio no formulário? (true = sim, false = não) */
 const USAR_PATRIMONIO = false;
-
-/* Marcas sugeridas quando o técnico escolhe "Outro (digitar)" */
-const MARCAS = ['Dell', 'Lenovo', 'HP', 'Positivo', 'Samsung', 'Apple', 'Motorola', 'Logitech', 'Multilaser', 'LG', 'AOC', 'Epson'];
 
 /* Modelos SEM número de série: o técnico informa a QUANTIDADE em vez de ler o serial.
    Escreva exatamente como está no CATALOGO. Ex: teclado/mouse com fio, cabos.
